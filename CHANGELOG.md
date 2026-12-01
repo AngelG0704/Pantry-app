@@ -3,6 +3,19 @@
 All notable changes to this project will be further documented in this file, see README.md
 for a more broad information about this project.
 
+## 11-30-2026
+### End-to-end tests are now a required check
+
+No code change and no version bump. `End-to-end tests` was added to the required status
+checks for `main` in GitHub (Settings, Branches), next to `Server tests` and
+`Client lint and build`. A failing end-to-end run now blocks the merge, not only the
+Render deploy.
+
+### Changed
+
+- **README:** the "Recommended workflow" now lists all three checks as required, and
+  notes that the required check names must match the job names in `ci.yml`.
+
 ## 11-13-2026
 ### Version 1.7.0: End-to-end tests
 
