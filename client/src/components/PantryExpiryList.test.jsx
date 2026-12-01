@@ -1,5 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  fireResize,
+  installFakeResizeObserver,
+  stubRowLayout,
+} from '../test/fakeResizeObserver.js';
 import userEvent from '@testing-library/user-event';
 import PantryExpiryList from './PantryExpiryList.jsx';
 import { UNITS } from '../units.js';
@@ -13,16 +18,20 @@ function renderList({
   details = {},
   pendingIds = [],
   onSave = vi.fn().mockResolvedValue(true),
-  onSaveAmount = vi.fn().mockResolvedValue(true),  
+  onSaveAmount = vi.fn().mockResolvedValue(true),
   onRemove = vi.fn(),
   scrollAfter,
+  // Nine days before egg's date: egg is "ok", so tests that aren't about badges see none.
+  today = '2026-11-01',
   // Rows start collapsed; most tests are about the forms, so open them unless told not to.
   open = items.map((item) => item.name),
-} = {}) {  render(
+} = {}) {
+  render(
     <PantryExpiryList
       items={items}
       expiry={expiry}
       details={details}
+      today={today}
       pendingIds={pendingIds}
       onSave={onSave}
       onSaveAmount={onSaveAmount}
@@ -431,6 +440,90 @@ describe('PantryExpiryList: removing', () => {
   });
 });
 
+describe('PantryExpiryList: expiry badges', () => {
+  // With today = Nov 10: Nov 9 is expired, Nov 10 (today) and Nov 13 (day 3) are soon,
+  // Nov 14 (day 4) is ok. dates.test.js covers every boundary; this checks the display.
+  const TODAY = '2026-11-10';
+  const MILK = { id: 3, name: 'milk' };
+  const FLOUR = { id: 4, name: 'flour' };
+  const ITEMS = [EGG, BUTTER, MILK, FLOUR];
+  const EXPIRY = { 1: '2026-11-09', 2: '2026-11-10', 3: '2026-11-14', 4: null };
+  const DETAILS = {
+    1: { expiresOn: '2026-11-09', quantity: 6, unit: 'piece' },
+    2: { expiresOn: '2026-11-10', quantity: null, unit: null },
+    3: { expiresOn: '2026-11-14', quantity: 1, unit: 'l' },
+    4: { expiresOn: null, quantity: null, unit: null },
+  };
+
+  const renderBadges = (overrides = {}) =>
+    renderList({
+      items: ITEMS,
+      expiry: EXPIRY,
+      details: DETAILS,
+      today: TODAY,
+      open: [],
+      ...overrides,
+    });
+
+  it('puts "Expired" or "Soon" between the amount and the date', () => {
+    renderBadges();
+
+    expect(row('egg')).toHaveTextContent('6 pieces · Expired · expires Nov 9, 2026');
+    expect(row('butter')).toHaveTextContent('No amount · Soon · expires Nov 10, 2026');
+  });
+
+  it('shows no badge for a date further off, or for no date', () => {
+    renderBadges();
+
+    expect(row('milk')).toHaveTextContent('1 l · expires Nov 14, 2026');
+    expect(row('flour')).toHaveTextContent('No amount · No date');
+    for (const name of ['milk', 'flour']) {
+      expect(row(name)).not.toHaveTextContent(/Expired|Soon/);
+    }
+  });
+
+  it('marks the row itself, so it can be highlighted', () => {
+    renderBadges();
+
+    expect(row('egg')).toHaveClass('expiry-row--expired');
+    expect(row('egg')).not.toHaveClass('expiry-row--soon');
+    expect(row('butter')).toHaveClass('expiry-row--soon');
+    expect(row('butter')).not.toHaveClass('expiry-row--expired');
+    for (const name of ['milk', 'flour']) {
+      expect(row(name).className).not.toMatch(/expiry-row--/);
+    }
+  });
+
+  it('decides the badge from the today it is given, not from the clock', () => {
+    // Butter expires Nov 10 in every render; only today changes.
+    const cases = [
+      ['2026-11-06', null],
+      ['2026-11-07', 'Soon'],
+      ['2026-11-10', 'Soon'],
+      ['2026-11-11', 'Expired'],
+    ];
+    for (const [today, badge] of cases) {
+      const { unmount } = render(
+        <PantryExpiryList
+          items={[BUTTER]}
+          expiry={{ 2: '2026-11-10' }}
+          today={today}
+          pendingIds={[]}
+        />
+      );
+      const status = row('butter').querySelector('.expiry-status');
+      if (badge === null) {
+        expect(status, `today ${today}`).toHaveTextContent('No amount · expires Nov 10, 2026');
+      } else {
+        expect(status, `today ${today}`).toHaveTextContent(
+          `No amount · ${badge} · expires Nov 10, 2026`
+        );
+      }
+      unmount();
+    }
+  });
+});
+
 describe('PantryExpiryList: long lists', () => {
   const list = () => screen.getByRole('list', { name: 'In your pantry' });
 
@@ -454,5 +547,67 @@ describe('PantryExpiryList: long lists', () => {
     renderList({ open: [] });
 
     expect(list()).not.toHaveClass('scroll-frame');
+  });
+});
+
+describe('PantryExpiryList: measured frame', () => {
+  const list = () => screen.getByRole('list', { name: 'In your pantry' });
+  const frameHeight = () => list().style.getPropertyValue('--frame-height');
+  const nine = Array.from({ length: 9 }, (_, i) => ({ id: 10 + i, name: `item ${i}` }));
+  // A closed row is 40px, an open one (with its forms) 160px. Rows touch: no gap.
+  const heightOf = (li) => (li.querySelector('.expiry-forms') ? 160 : 40);
+  const FIRST_EIGHT = 8 * 40; // 320
+
+  beforeEach(() => {
+    installFakeResizeObserver();
+    stubRowLayout(heightOf);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('sizes the frame to the first scrollAfter rows', () => {
+    renderList({ items: nine, expiry: {}, scrollAfter: 8, open: [] });
+
+    expect(frameHeight()).toBe(`${FIRST_EIGHT}px`);
+  });
+
+  // Opening a row re-renders only that row, not the list, so it's the ResizeObserver
+  // (fired by hand here) that tells the list to measure again.
+  it('grows the frame while a row among the first scrollAfter is open', () => {
+    renderList({ items: nine, expiry: {}, scrollAfter: 8, open: [] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit item 0' }));
+    fireResize();
+    expect(frameHeight()).toBe(`${FIRST_EIGHT + 120}px`);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close item 0' }));
+    fireResize();
+    expect(frameHeight()).toBe(`${FIRST_EIGHT}px`);
+  });
+
+  it('keeps the frame when a row below the first scrollAfter opens', () => {
+    renderList({ items: nine, expiry: {}, scrollAfter: 8, open: [] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit item 8' }));
+    fireResize();
+
+    expect(frameHeight()).toBe(`${FIRST_EIGHT}px`);
+  });
+
+  it('sets no height when the rows fit', () => {
+    renderList({ items: nine.slice(0, 8), expiry: {}, scrollAfter: 8, open: [] });
+
+    expect(frameHeight()).toBe('');
+  });
+
+  it('sets no height without ResizeObserver, so the CSS fallback applies', () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    renderList({ items: nine, expiry: {}, scrollAfter: 8, open: [] });
+
+    expect(list()).toHaveClass('scroll-frame');
+    expect(frameHeight()).toBe('');
   });
 });

@@ -6,7 +6,10 @@ import IngredientPicker from '../components/IngredientPicker.jsx';
 import MaxMissingSelect from '../components/MaxMissingSelect.jsx';
 import RecipeResults from '../components/RecipeResults.jsx';
 import PantryExpiryList from '../components/PantryExpiryList.jsx';
+import PantrySortSelect from '../components/PantrySortSelect.jsx';
 import { matchesQuery } from '../search.js';
+import { daysUntil, expiryStatus, todayLocal } from '../dates.js';
+import { DEFAULT_SORT, sortPantry } from '../sort.js';
 
 // Both lists on this page scroll inside a frame once they pass this many items.
 const SCROLL_AFTER = 8;
@@ -18,6 +21,8 @@ function PantryPage({ search }) {
   const pantry = usePantry(token);
   const [maxMissing, setMaxMissing] = useState('');
   const [pantryQuery, setPantryQuery] = useState('');
+  // Not remembered: every visit starts on the default.
+  const [sortKey, setSortKey] = useState(DEFAULT_SORT);
   const matches = useMyMatches(token, pantry.version, maxMissing);
 
   const inPantry = catalog.data.filter((ingredient) =>
@@ -27,6 +32,22 @@ function PantryPage({ search }) {
   const visiblePantry = inPantry.filter((ingredient) =>
     matchesQuery(pantryQuery, ingredient.name)
   );
+
+  // Filter first, then sort what is left.
+  const sortedPantry = sortPantry(visiblePantry, pantry.details, sortKey);
+
+  // Read on every render: past midnight it updates on the next re-render only.
+  const today = todayLocal();
+
+  // For the "Use soon" label on recipes: soon items only (not expired, not undated).
+  // From the whole pantry, not visiblePantry: searching the list must not change the labels.
+  const soonItems = inPantry
+    .map((ingredient) => ({
+      name: ingredient.name,
+      expiresOn: pantry.details[ingredient.id]?.expiresOn ?? null,
+    }))
+    .filter((item) => expiryStatus(item.expiresOn, today) === 'soon')
+    .map((item) => ({ name: item.name, daysLeft: daysUntil(item.expiresOn, today) }));
 
   const loading = catalog.status === 'loading' || pantry.status === 'loading';
   const ready = catalog.status === 'success' && pantry.status === 'success';
@@ -75,14 +96,16 @@ function PantryPage({ search }) {
                   onChange={(event) => setPantryQuery(event.target.value)}
                   placeholder="e.g. egg"
                 />
+                <PantrySortSelect id="pantry-sort" value={sortKey} onChange={setSortKey} />
               </div>
               {visiblePantry.length === 0 ? (
                 <p className="status">No pantry items match &ldquo;{pantryQuery}&rdquo;.</p>
               ) : (
                 <PantryExpiryList
-                  items={visiblePantry}
+                  items={sortedPantry}
                   expiry={pantry.expiry}
                   details={pantry.details}
+                  today={today}
                   pendingIds={pantry.pendingIds}
                   onSave={pantry.setExpiry}
                   onSaveAmount={pantry.updateItem}
@@ -115,6 +138,7 @@ function PantryPage({ search }) {
             error={matches.error}
             scrollAfter={SCROLL_AFTER}
             searchable
+            soonItems={soonItems}
           />
         </>
       )}

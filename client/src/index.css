@@ -13,6 +13,7 @@
   --color-secondary:  light-dark(#4d6b3c, #a3c48a); /* sage */
   --color-secondary-soft: color-mix(in srgb, var(--color-secondary) 14%, var(--color-surface)); /* "you have this" tint */  
   --color-danger:     light-dark(#b00020, #ff8a80);
+  --color-warning:    light-dark(#8a5300, #f0b45a); /* amber, "use soon": 5.2:1 / 6.3:1 on its 14% tint */
 
   /* Spacing */
   --space-1: 0.25rem;
@@ -721,8 +722,10 @@ progress::-moz-progress-bar {
   color: var(--color-primary);
 }
 
-/* ===== Long lists (11B-2) ===== */
+/* ===== Long lists (11B-2, measured in 12A-4) ===== */
 /* Past 8 items (SCROLL_AFTER on the Pantry page) a list scrolls inside its own frame.
+   --frame-height is set inline by useScrollFrame: the measured height of the first 8
+   items, so exactly 8 show. Without it (no ResizeObserver) the fixed guess applies.
    The cap on viewport height keeps the frame from being taller than the screen. */
 .scroll-frame {
   overflow-y: auto;
@@ -730,11 +733,11 @@ progress::-moz-progress-bar {
 }
 
 .expiry-list.scroll-frame {
-  max-height: min(24rem, 60vh);  /* about 8 collapsed rows */
+  max-height: min(var(--frame-height, 24rem), 60vh);  /* fallback: about 8 collapsed rows */
 }
 
 .results.scroll-frame {
-  max-height: min(40rem, 70vh);
+  max-height: min(var(--frame-height, 40rem), 70vh);
   padding-right: var(--space-2); /* keep cards clear of the scrollbar */
 }
 
@@ -765,4 +768,57 @@ progress::-moz-progress-bar {
 
 .list-search input[type="search"] {
   display: block;
+}
+
+/* ===== Expiry badges and sorting (12A-2) ===== */
+/* Each status row or badge sets one accent; the rules below are written once. */
+.expiry-row--soon,
+.expiry-badge--soon {
+  --accent: var(--color-warning);
+}
+
+.expiry-row--expired,
+.expiry-badge--expired {
+  --accent: var(--color-danger);
+}
+
+/* Same look as the alert box: a soft tint and a 4px bar on the left.
+   The row steps into the list's side padding so the tint reaches the card's edges,
+   and pads its content back so names still line up with the other rows. */
+.expiry-list li.expiry-row--soon,
+.expiry-list li.expiry-row--expired {
+  margin-inline: calc(-1 * var(--space-4));
+  padding-inline: calc(var(--space-4) - 4px) var(--space-4);
+  border-left: 4px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--color-surface));
+}
+
+/* The word carries the meaning; the colour only backs it up. */
+.expiry-badge {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--color-surface));
+}
+
+/* "Sort by" sits on its own line under the pantry search box. */
+.list-search select {
+  margin: var(--space-2) 0 0 var(--space-2);
+}
+
+/* ===== "Use soon" label on recipe cards (12A-3) ===== */
+/* The same amber chip as the "Soon" badge, so the two read as one idea. Cards sit on
+   --color-surface, the background the --color-warning contrast was checked against.
+   fit-content keeps the chip as wide as its text; a long list still wraps inside the card. */
+.card .use-soon {
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 14%, var(--color-surface));
 }

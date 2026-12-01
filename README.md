@@ -7,13 +7,26 @@ how many ingredients you already have and listing exactly what's missing.
 
 **Live site:** https://pantry-client-ag.onrender.com
 
-**Status:** the full stack app (API, database, accounts, saved pantry, recipe
-matching, and a React web app) is complete, tested, hardened, and deployable
-through **v1.2.0**, with automated CI/CD and structured logging. See the
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/pantry-dark.png">
+  <img alt="Pantry page with Soon and Expired badges and a Use soon recipe label" src="docs/images/pantry-light.png">
+</picture>
+
+**Status:** the full stack app (API, database, accounts, saved pantry with amounts and
+expiry dates, recipe matching, and a React web app) is complete, tested, hardened, and
+deployed at **v1.7.0**, with automated CI/CD and structured logging. See the
 [Roadmap](#roadmap).
 
 Version history lives in [CHANGELOG.md](CHANGELOG.md).
 
+## Highlights
+
+- **Full stack, deployed:** React and Vite on Render, an Express API on Render, PostgreSQL on Neon.
+- **Gated releases:** `main` is protected, every change goes through a pull request, and Render deploys only after CI passes.
+- **Versioned database migrations** with a ledger table and a runner, applied in production during the API build.
+- **612 automated tests:** 205 for the server, 401 for the web app, and 6 end-to-end tests in a real browser, all run in CI.
+- **Hardened API:** password hashing with bcrypt, JWT sessions, security headers, a CORS allowlist, rate limiting, and schema-validated input.
+- **Expiry-aware pantry:** amounts, expiry dates, "Expired" and "Soon" badges, sorting, and recipes labelled with the items to use soon.
 ---
 
 ## Features
@@ -26,8 +39,8 @@ Version history lives in [CHANGELOG.md](CHANGELOG.md).
 - **A personal pantry** that persists between sessions and is private to each user
 - **Matching from your saved pantry**, updating live as you add and remove ingredients
 - **A web app** (React) with an ingredient picker, ranked results, recipe details,
-  and a pantry screen with amounts, expiry dates, and search, in a warm theme with full light and dark modes
-- **A tested, hardened stack:** 196 server tests and 313 web app tests, rate limiting, a CORS allowlist, security headers, and schema-validated input
+  and a pantry screen with amounts, expiry dates, "Expired" and "Soon" badges, sorting, search, and recipes labelled with the pantry items to use soon, in a warm theme with full light and dark modes
+- **A tested, hardened stack:** 205 server tests, 401 web app tests, and 6 end-to-end tests in a real browser, rate limiting, a CORS allowlist, security headers, and schema-validated input
 - **Production-ready:** health checks, graceful shutdown, safety checks on
   production settings, structured logs with request ids, and a CI pipeline that
   gates deployment
@@ -35,7 +48,6 @@ Version history lives in [CHANGELOG.md](CHANGELOG.md).
 ## Tech stack
 
 | Layer | Technology |
-
 |---|---|
 | Frontend | React, Vite, React Router |
 | Runtime | Node.js 20.10+ (ES modules) |
@@ -47,7 +59,7 @@ Version history lives in [CHANGELOG.md](CHANGELOG.md).
 | Security | `helmet` (headers), `cors` (origin allowlist), `express-rate-limit` |
 | Logging | `pino` and `pino-http` (structured JSON logs) |
 | Configuration | `dotenv` (server), Vite environment files (client) |
-| Automated tests | Node's built-in test runner and `supertest` (server); Vitest, jsdom, and React Testing Library (client) |
+| Automated tests | Node's built-in test runner and `supertest` (server); Vitest, jsdom, and React Testing Library (client); Playwright with Chromium (end-to-end) |
 | Manual API testing | Postman |
 | CI/CD | GitHub Actions, Dependabot |
 | Hosting | Render (API and static site), Neon (PostgreSQL) |
@@ -77,7 +89,6 @@ request logger → helmet → cors → (health checks) → rate limit → JSON p
 ```
 
 | Stage | Job |
-
 |---|---|
 | **request logger** | Assigns a request id, returns it in `X-Request-Id`, and writes one log line per request |
 | **helmet** | Adds security headers to every response and removes `X-Powered-By` |
@@ -93,7 +104,6 @@ request logger → helmet → cors → (health checks) → rate limit → JSON p
 ### Server layers
 
 | Layer | Job | Knows about HTTP? | Knows about SQL? |
-
 |---|---|---|---|
 | **Routes** | Map a method and URL to a chain of middleware and a controller | Yes | No |
 | **Middleware** | Cross-cutting concerns: logging, authentication, validation, rate limiting, errors | Yes | No |
@@ -131,6 +141,10 @@ pantry-app/
 │   ├── workflows/ci.yml      # tests, lint, and build on every push and pull request
 │   └── dependabot.yml        # weekly dependency and action updates
 ├── postman/                  # Postman collection and environment
+├── e2e/
+│   ├── package.json          # Playwright, kept apart from the server and client dependencies
+│   ├── playwright.config.js  # the database guard; starts the API (3100) and web app (5174)
+│   └── tests/                # helpers.js and one *.spec.js per flow
 ├── server/
 │   ├── .env                  # secrets (never committed)
 │   ├── .env.test             # test settings (never committed)
@@ -148,7 +162,8 @@ pantry-app/
 │   │   │   ├── migrate.js    # the `db:migrate` command
 │   │   │   ├── pool.js       # the shared PostgreSQL connection pool
 │   │   │   ├── seedData.js   # recipes and ingredients
-│   │   │   └── seed.js       # runs the migrations, then loads the data│   │   ├── middleware/       # requireAuth, validate, rateLimiters, requestLogger, errorHandler, notFound
+│   │   │   └── seed.js       # runs the migrations, then loads the data
+│   │   ├── middleware/       # requireAuth, validate, rateLimiters, requestLogger, errorHandler, notFound
 │   │   ├── routes/           # auth, health, ingredients, pantry, recipes
 │   │   ├── services/         # auth, health, token, ingredient, pantry, recipe
 │   │   └── validation/       # zod schemas
@@ -163,9 +178,9 @@ pantry-app/
         ├── api.js            # the one place that talks to the API
         ├── auth/             # session context, provider, token storage
         ├── components/       # picker, chips, results, forms, header
-        ├── hooks/            # data loading and state logic
+        ├── hooks/            # data loading, state logic, scroll-frame measuring
         ├── pages/            # one component per screen
-        └── test/setup.js     # test setup (test files sit beside the code they test)
+        └── test/             # test setup and a fake ResizeObserver (test files sit beside the code they test)
 ```
 
 ### Data model
@@ -254,7 +269,6 @@ node -e "console.log(crypto.randomBytes(48).toString('hex'))"
 Optional settings, all validated at startup:
 
 | Variable | Default | Purpose |
-
 |---|---|---|
 | `PORT` | `3000` | The port to listen on; hosting platforms set this for you |
 | `NODE_ENV` | `development` | Set to `production` when deployed; this switches on stricter startup checks |
@@ -320,7 +334,6 @@ address from `client/.env.development` (`VITE_API_URL`, default
 **Server** (`server/`):
 
 | Script | What it does |
-
 |---|---|
 | `npm run dev` | Starts the server and restarts on code changes (`node --watch`) |
 | `npm start` | Starts the server |
@@ -332,7 +345,6 @@ address from `client/.env.development` (`VITE_API_URL`, default
 **Client** (`client/`):
 
 | Script | What it does |
-
 |---|---|
 | `npm run dev` | Starts the Vite dev server on port 5173 |
 | `npm run build` | Builds the production bundle into `dist/` |
@@ -341,17 +353,22 @@ address from `client/.env.development` (`VITE_API_URL`, default
 | `npm test` | Runs the web app's tests once (what CI runs) |
 | `npm run test:watch` | Re-runs the web app's tests whenever you save |
 
+**End-to-end** (`e2e/`):
+
+| Script | What it does |
+|---|---|
+| `npm test` | Runs the end-to-end tests (`playwright test`); needs `E2E_DATABASE_URL`, see "End-to-end tests" |
+
 ---
 
 ## The web app
 
 | Address | Login | What it shows |
-
 |---|---|---|
 | `/` | no | Search and tick ingredients, choose how many missing ones are OK, and see ranked recipes |
 | `/recipes/:id` | no | A recipe's ingredients and instructions; ingredients are marked "you have this" or "you need this" using your saved pantry when logged in |
 | `/login`, `/register` | no | Forms that show the server's validation messages beside each field |
-| `/pantry` | **yes** | Your saved pantry: each item's amount and expiry date (rows open to edit or remove), a search box, and ranked recipes that update as you tick and untick; long lists scroll in a frame |
+| `/pantry` | **yes** | Your saved pantry: each item's amount and expiry date (rows open to edit or remove), "Expired" and "Soon" badges (soon = today to 3 days ahead, by your own calendar day), a search box, a "Sort by" control (expiry, date added, or name; soonest expiry first by default), and ranked recipes that update as you tick and untick, with a search by title or any ingredient and a "Use soon: milk (today), egg (in 2 days)" label on recipes that use a soon item (the label never changes the order); past 8 items, each list scrolls in a frame exactly 8 items tall, whatever their height (an open row grows it), never taller than the screen |
 | `/account` | **yes** | Your email and join date |
 | anything else | no | A "Page not found" screen |
 
@@ -362,7 +379,7 @@ How it's built:
 - **Where state lives.** The home-page selection lives in `App`, so it survives moving between screens (but not a reload). Per-user data such as the pantry lives inside protected pages, so nothing user-specific survives logout.
 - **Optimistic pantry updates.** Ticking an ingredient updates the screen immediately and is undone with an error message if the request fails.
 - **Text, never HTML.** React inserts recipe text as text, so stored content cannot inject markup.
-- **One stylesheet with design tokens.** `src/index.css` defines colors, spacing, and type once on `:root`; `light-dark()` gives each color a light and a dark value, so the theme follows the device setting. Terracotta marks actions and sage marks "you have this". No CSS framework and no third-party fonts.
+- **One stylesheet with design tokens.** `src/index.css` defines colors, spacing, and type once on `:root`; `light-dark()` gives each color a light and a dark value, so the theme follows the device setting. Terracotta marks actions, sage marks "you have this", amber marks "use soon", and red marks "expired". No CSS framework and no third-party fonts.
 
 ### Sessions in the browser
 
@@ -384,20 +401,19 @@ The server listens on port 3000 by default (or the `PORT` it is given). All
 responses are JSON.
 
 | Method | Path | Auth | Description |
-
 |---|---|---|---|
 | GET | `/api/health/live` | none | Liveness: is the process running? |
 | GET | `/api/health` | none | Readiness: is the database reachable? (`200` or `503`) |
 | GET | `/api/ingredients` | none | List all ingredients |
 | GET | `/api/recipes/:id` | none | One recipe with its ingredient names |
-| GET | `/api/recipes/match` | none | Rank recipes against ingredient ids in the URL |
+| GET | `/api/recipes/match` | none | Rank recipes against ingredient ids in the URL (each with its full and missing ingredient lists) |
 | POST | `/api/auth/register` | none | Create an account |
 | POST | `/api/auth/login` | none | Log in and receive a token |
 | GET | `/api/auth/me` | Bearer | The current user |
-| GET | `/api/pantry` | Bearer | List my pantry (with each item's expiry date and amount) |
-| POST | `/api/pantry` | Bearer | Add an ingredient to my pantry |
+| GET | `/api/pantry` | Bearer | List my pantry (with each item's expiry date, amount, and when it was added) |
+| POST | `/api/pantry` | Bearer | Add an ingredient to my pantry; returns the whole item (`201` new, `200` already there, unchanged) |
 | DELETE | `/api/pantry/:ingredientId` | Bearer | Remove an ingredient from my pantry |
-| GET | `/api/pantry/matches` | Bearer | Rank recipes against my saved pantry |
+| GET | `/api/pantry/matches` | Bearer | Rank recipes against my saved pantry (same fields as `/api/recipes/match`) |
 | PATCH | `/api/pantry/:ingredientId` | Bearer | Update an item's expiry date and/or amount (fields left out are unchanged) |
 
 Exact request and response details for each endpoint are in
@@ -445,7 +461,8 @@ curl "http://localhost:3000/api/recipes/match?ingredients=1,2&maxMissing=1"
     "matchedCount": 2,
     "totalCount": 2,
     "matchScore": 1,
-    "missingIngredients": []
+    "missingIngredients": [],
+    "ingredients": ["butter", "egg"]
   },
   {
     "id": 5,
@@ -454,7 +471,8 @@ curl "http://localhost:3000/api/recipes/match?ingredients=1,2&maxMissing=1"
     "matchedCount": 2,
     "totalCount": 3,
     "matchScore": 0.67,
-    "missingIngredients": ["cheese"]
+    "missingIngredients": ["cheese"],
+    "ingredients": ["butter", "cheese", "egg"]
   }
 ]
 ```
@@ -482,7 +500,6 @@ cannot see or change another user's pantry.
 ## Security and hardening
 
 | Protection | How it works |
-
 |---|---|
 | **Brute-force limits** | 10 failed logins per 15 minutes per IP, 20 registrations per hour, 300 requests per 15 minutes overall. A blocked client gets `429` with `Retry-After`. Counters live in server memory. |
 | **CORS allowlist** | Only origins in `CORS_ORIGINS` can read responses from a browser. This protects users, not the server, and is not a substitute for authentication. |
@@ -508,6 +525,7 @@ the ones you lack with `NULL`. Then:
 - `COUNT(have.ingredient_id)` is how many you have
 - the score is matched divided by total
 - the missing names are collected with `ARRAY_AGG(...) FILTER (WHERE ... IS NULL)`
+- every ingredient name is collected with `ARRAY_AGG(i.name ORDER BY i.name)`, with no filter
 
 Results are ordered by score, then by number of matches, then alphabetically, so
 the order is deterministic. Recipes where you have nothing are excluded, and the
@@ -521,7 +539,7 @@ is where `have` comes from: ids in the URL, or the user's saved pantry.
 
 ## Testing
 
-The server has **196 automated tests** and runs against a separate database, so it never touches your development data. The web app has **313 tests** that run without a server or a network. Run them separately: `npm test` in `server/` and in `client/`.
+The server has **205 automated tests** and runs against a separate database, so it never touches your development data. The web app has **401 tests** that run without a server or a network. Run them separately: `npm test` in `server/` and in `client/`. On top of both, **6 end-to-end tests** drive a real browser against the real web app, API, and a database of their own (see "End-to-end tests" below).
 
 ### One-time setup
 
@@ -564,14 +582,13 @@ npm test -- --test-name-pattern="tampered"
 ### What's covered
 
 | File | Tests | What it guards |
-
 |---|---|---|
 | `catalog.test.js` | 7 | Public reads, id validation, JSON 404s, recipe field names |
 | `auth.test.js` | 25 | Hashing, login rules, token forgery, expiry, deleted accounts, creation date |
-| `matching.test.js` | 20 | Ranking, scoring, missing ingredients, `maxMissing`, input validation |
-| `pantry.test.js` | 90 | Authentication on every route, ownership, idempotency, cascade, pantry matching, expiry dates (exact `YYYY-MM-DD`, validation, other users' items), amounts (numbers not strings, partial updates, every unit through the database check, rejected rather than rounded decimals) |
+| `matching.test.js` | 22 | Ranking, scoring, missing and full ingredient lists, `maxMissing`, input validation |
+| `pantry.test.js` | 97 | Authentication on every route, ownership (both user orders), idempotency, cascade, pantry matching, expiry dates (exact `YYYY-MM-DD`, validation, other users' items), amounts (numbers not strings, partial updates, every unit through the database check, rejected rather than rounded decimals), `addedAt` (ISO in UTC, kept on PATCH and re-add, new after remove), `POST` returning the whole item (`200` leaves the existing row unchanged) |
 | `errorHandler.test.js` | 4 | Internals never leak to clients; only server errors are logged as errors |
-| `security.test.js` | 7 | Headers, CORS allowlist and preflight, body size limit |
+| `security.test.js` | 10 | Headers, CORS allowlist and preflight, body size limit |
 | `rateLimit.test.js` | 8 | Limiter behavior, and which limiter guards which route |
 | `validation.test.js` | 10 | Error shape, normalization, messages clients rely on |
 | `health.test.js` | 6 | Health and liveness checks, and database outages becoming controlled responses |
@@ -604,24 +621,88 @@ replaced in the `api.js` tests, and `api.js` or `useAuth` is replaced in the res
 Before each test the page is emptied and mocks are reset.
 
 | Area | Files (tests) | What it guards |
-
 |---|---|---|
 | API layer | `api.test.js` (22) | Request building, `ApiError`, network and abort handling, the unauthorized handler, partial-update bodies |
 | Session | `AuthProvider.test.jsx` (11), `RequireAuth.test.jsx` (3), `tokenStorage.test.js` (5), `formErrors.test.js` (4) | Session states, login, register, logout, token storage that never throws, protected pages, form error mapping |
 | Auth pages | `LoginPage.test.jsx` (6), `RegisterPage.test.jsx` (11), `AccountPage.test.jsx` (2) | Redirects, per-field errors, the submitting state, the creation date |
 | Search | `HomePage.test.jsx` (18), `useSearchState.test.js` (9), `useRecipeMatches.test.js` (8), `useIngredients.test.js` (6) | Picking, the 50-ingredient limit, searching, aborted requests, error and retry |
-| Pantry | `PantryPage.test.jsx` (35), `PantryExpiryList.test.jsx` (37), `usePantry.test.js` (26), `useMyMatches.test.js` (11), `usePantryNames.test.js` (8) | Optimistic updates, rollback, the `404` rules, match refreshes, no names leaking between users, dates and amounts (numbers not strings, both fields kept), collapsing rows, two-step remove, scroll frames, search |
-| Dates | `dates.test.js` (6) | Expiry dates show the same day in every time zone |
-| Recipes | `RecipePage.test.jsx` (10), `useRecipe.test.js` (11), `RecipeResults.test.jsx` (8) | Display, marks, errors, retry, server ranking order, no injected markup |
-| Shared components | `IngredientPicker.test.jsx` (9), `SelectedIngredients.test.jsx` (6), `FormField.test.jsx` (4), `MaxMissingSelect.test.jsx` (3), `SiteHeader.test.jsx` (4), `NotFoundPage.test.jsx` (1) | Filtering, limits, accessible labels and errors, navigation |
+| Pantry | `PantryPage.test.jsx` (48), `PantryExpiryList.test.jsx` (46), `usePantry.test.js` (29), `useMyMatches.test.js` (11), `usePantryNames.test.js` (8) | Optimistic updates, rollback, the `404` rules, match refreshes, no names leaking between users, dates and amounts (numbers not strings, both fields kept), `addedAt` kept from every response, collapsing rows, two-step remove, scroll frames (8 rows tall, growing while one of them is open), search, "Expired" and "Soon" badges from the local day (with the clock fixed), each sort order, search and sort together, a just-ticked item counting as newest, the "Use soon" label (soon items only, from the whole pantry whatever the search shows, following the clock, updated when a date is saved) |
+| Helpers | `dates.test.js` (32), `sort.test.js` (12), `units.test.js` (20), `search.test.js` (3), `useScrollFrame.test.js` (11) | Expiry dates show the same day in every time zone; whole days between two dates (month, year, leap day, daylight saving); expiry status at each boundary; today as the local calendar day; every sort order, undated items last, ties by name, the input never reordered; amounts and units; search matching; the scroll frame's measured height (gaps included, rounded up, measured again on a resize or a render, one observer at a time, none without `ResizeObserver`) |
+| Recipes | `RecipePage.test.jsx` (10), `useRecipe.test.js` (11), `RecipeResults.test.jsx` (25) | Display, marks, errors, retry, server ranking order, no injected markup, search by title or any ingredient, the "Use soon" label (day words, soonest first then A–Z, only on cards that use a soon item, never reordering the cards), a scroll frame 8 cards tall that follows the search and a card growing |
+| Shared components | `IngredientPicker.test.jsx` (9), `SelectedIngredients.test.jsx` (6), `FormField.test.jsx` (4), `MaxMissingSelect.test.jsx` (3), `PantrySortSelect.test.jsx` (3), `SiteHeader.test.jsx` (4), `NotFoundPage.test.jsx` (1) | Filtering, limits, accessible labels and errors, navigation |
 
 The server tests pin which fields the API sends; the client tests pin how they are
 read. A field renamed on one side only is caught by the side that still pins the old
-name, so change both together.
+name, so change both together. For the flows they cover, the end-to-end tests catch it
+either way, because they read the real API through the real screens.
 
 Tests sit next to the code they test, so a file such as `HomePage.jsx` has
 `HomePage.test.jsx` beside it. Pages and hooks are tested twice where it matters: once
 with hand-built input, and once together with the real hooks.
+
+### End-to-end tests
+
+The suites above test each side alone: the server tests call the API directly, and the
+web app tests replace the API with mocks. The end-to-end tests in `e2e/` drive a real
+browser (Chromium, through Playwright) against the real web app, the real API, and a
+database of their own, so they catch what neither suite can: the two sides disagreeing.
+
+**One-time setup:**
+
+1. Create the end-to-end database (separate from your dev and test databases):
+
+   ```bash
+   psql -U postgres -c "CREATE DATABASE pantry_e2e;"
+   ```
+
+2. Install Playwright and its browser:
+
+   ```bash
+   cd e2e
+   npm install
+   npx playwright install chromium
+   ```
+
+**Running** (PowerShell; in bash, put `E2E_DATABASE_URL=...` in front of the command):
+
+```powershell
+$env:E2E_DATABASE_URL = "postgres://USER:PASSWORD@localhost:5432/pantry_e2e"
+cd e2e
+npx playwright test
+npx playwright test pantry-sort    # one file
+```
+
+Playwright starts both servers itself and stops them afterwards: the API on port
+**3100** (after `npm run db:seed`, which creates the tables and loads the recipes) and
+the web app on **5174**, pointed at that API. Dev servers on 3000 and 5173 are never
+used, and a run fails if something is already on 3100 or 5174.
+
+| File | What it checks |
+|---|---|
+| `smoke.spec.js` | The home page loads the ingredient list from the API (web app, API, CORS, and seeded database all working) |
+| `auth.spec.js` | Register, log out, log back in with the same credentials, still logged in after a reload |
+| `pantry-matching.spec.js` | Ticked items are saved and listed; recipe cards show the exact counts from the API ("3 of 3 ingredients", "2 of 3") and what is still needed |
+| `pantry-expiry.spec.js` | With the browser clock fixed to 2026-11-10 in New York: "Soon" for today and for the 3-day boundary, "Expired" for yesterday, and the "Use soon" label without the expired item |
+| `pantry-sort.spec.js` | "Expiry: soonest first" and "Expiry: latest first", undated items last in both |
+| `pantry-isolation.spec.js` | Two users in separate browser contexts never see each other's pantry, in either direction |
+
+**How they stay safe and readable:**
+
+- **A guard rail:** `playwright.config.js` refuses to run unless `E2E_DATABASE_URL` names
+  a database called exactly `pantry_e2e`, before any server starts. It also passes
+  `DATABASE_URL` and every other server setting itself, so `server/.env` (your dev
+  database) can never fill a gap.
+- **No shared state:** every test registers its own user with a unique email, so the
+  tests need no reset and never depend on each other. `pantry_e2e` keeps the test users;
+  drop and recreate it whenever you like.
+- **Found like a user finds things:** by role and label, as in the web app tests. The
+  assertions retry until true (up to 5 seconds), and no test sleeps for a fixed time.
+- **When one fails:** the error names the locator it waited for, and
+  `e2e/test-results/<test>/error-context.md` holds a snapshot of the page at that moment
+  (it often shows *why*, such as an error message on screen). In CI, the HTML report is
+  uploaded as an artifact, with a trace of the retry.
+- **Each test was seen failing** for a bug caused on purpose before it was trusted; the
+  1.7.0 entry in [CHANGELOG.md](CHANGELOG.md) records each break and what caught it.
 
 ### Manual testing
 
@@ -640,18 +721,18 @@ regressions; Postman is for exploring.
 ### The pipeline
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request.
-Two jobs run in parallel, each on a fresh Linux machine:
+Three jobs run in parallel, each on a fresh Linux machine:
 
 | Job | What it does |
-
 |---|---|
-| **Server tests** | Starts PostgreSQL 16, installs from the lockfile, writes its own `.env.test` (throwaway values only), and runs all 196 tests |
-| **Client lint, test, and build** | Installs from the lockfile, runs oxlint, runs the 313 web app tests, and builds the production bundle |
+| **Server tests** | Starts PostgreSQL 16, installs from the lockfile, writes its own `.env.test` (throwaway values only), and runs all 205 tests |
+| **Client lint, test, and build** | Installs from the lockfile, runs oxlint, runs the 401 web app tests, and builds the production bundle |
+| **End-to-end tests** | Starts PostgreSQL 16 with a `pantry_e2e` database, installs the server, client, and e2e lockfiles and Chromium, and runs the 6 Playwright tests (which start the API and the web app themselves). A failing test is retried once; if it still fails, the HTML report (with a trace of the retry) is uploaded as an artifact for 7 days |
 
 The workflow has read-only repository permissions, and a newer push cancels an
 older run of the same branch. `.github/dependabot.yml` opens weekly pull requests
-for outdated server packages, client packages, and GitHub Actions; they run the
-same checks.
+for outdated server packages, client packages, end-to-end packages (Playwright), and
+GitHub Actions; they run the same checks.
 
 Because CI starts from a clean machine, it catches things your laptop hides: a file
 you forgot to commit, a missing setting, or a filename casing mistake (Windows
@@ -660,12 +741,16 @@ ignores case; Linux does not).
 ### Recommended workflow
 
 1. Make changes on a branch, push it, and open a pull request.
-2. Wait for both checks to pass.
-3. Merge into `main`. Render then deploys the commit, but only if its checks passed.
-4. Keep **Server tests** and **Client lint and build** as required checks for `main`, so a failing check blocks the merge.
+2. Wait for all three checks to pass.
+3. Merge into `main`. Render then deploys the commit, but only if its checks passed,
+   so a failing end-to-end run on `main` holds the deploy too.
+4. Keep all three checks (**Server tests**, **Client lint and build** and **End-to-end tests**) as required checks for `main`, so a failing check blocks the merge.
 
-In your GitHub repository settings, require both checks before merging into `main`
-(if your plan supports it for private repositories).
+In your GitHub repository settings (Settings, then Branches), require all three checks
+before merging into `main` (if your plan supports it for private repositories). The
+names must match the `name:` of each job in `.github/workflows/ci.yml` exactly; if a
+job is renamed, update the required check too, or merges will wait for a check that
+never runs.
 
 ---
 
@@ -707,7 +792,6 @@ and compare row counts. `pg_dump` must be the same major version as the server o
 written to Git):
 
 | Variable | Value |
-
 |---|---|
 | `NODE_ENV` | `production` (set in the blueprint) |
 | `TRUST_PROXY` | `1`, matching the one proxy hop on Render (verify this once; see below) |
@@ -718,7 +802,6 @@ written to Git):
 **Web app service:**
 
 | Variable | Value |
-
 |---|---|
 | `VITE_API_URL` | The API's `https://` address. **This is embedded when the app is built**, so changing it requires a rebuild (a manual deploy). |
 
@@ -807,7 +890,6 @@ check each provider's current terms.
 ## Troubleshooting
 
 | Symptom | Likely cause and fix |
-
 |---|---|
 | `password authentication failed` | The password in `DATABASE_URL` doesn't match your PostgreSQL user. Check it with `psql`, then restart the server. |
 | `client password must be a string` | `DATABASE_URL` is missing from the environment, or lacks a password. Check `.env`'s location (`server/.env`) and name, then restart. |
@@ -839,6 +921,10 @@ check each provider's current terms.
 | `npm error Missing script: "test"` | You are in the wrong folder, or on a branch without the test setup. Run it in `client/` or `server/`. |
 | `vitest: not found` in CI | The lockfile doesn't include the test packages. Run `npm install` in `client/` and commit `package-lock.json`. |
 | A client test passes locally but fails in CI | A hardcoded date or locale, or a filename casing mismatch (Linux is case-sensitive). |
+| `E2E_DATABASE_URL is not set` or `must point at a database named pantry_e2e` | The end-to-end guard: set `E2E_DATABASE_URL` to the `pantry_e2e` database in this window (see "End-to-end tests"). |
+| `Executable doesn't exist at ...ms-playwright...` | Chromium isn't installed for this Playwright version. Run `npx playwright install chromium` in `e2e/`. |
+| `... is already used, make sure that nothing is running on the port/url` | Something is on port 3100 or 5174 (often an earlier run that didn't exit). The end-to-end tests start their own servers; close it and run again. |
+| An end-to-end test times out on a locator | Open `e2e/test-results/<test>/error-context.md`: the page snapshot usually shows why (an error alert, a still-loading page, the wrong user). |
 
 ---
 
@@ -856,20 +942,36 @@ check each provider's current terms.
 | 8 | Shipping: production readiness, deployment, CI/CD, logging and monitoring | Done |
 | 9 | Frontend tests: Vitest, React Testing Library, tests for every screen, hook, and component, run in CI | Done |
 | V | Visual refresh: design tokens, light and dark themes, header, controls, cards, and pages (v1.2.0) | Done |
+| 10 | Database migrations: a migration ledger and runner, schema changes applied in production (v1.3.0) | Done |
+| 11 | Pantry details: expiry dates, then amounts (quantity and unit) (v1.4.0 and v1.5.0) | Done |
+| 12 | Expiry-aware pantry: badges, sorting, recipe search by any ingredient, "Use soon" labels, measured scroll frames (v1.6.0) | Done |
+| E | End-to-end tests: Playwright in Chromium for sign-in and the pantry flows, against the real web app, API, and database, run in CI (v1.7.0) | Done |
 
-Ideas for what could come next: an error-tracking service, a staging environment, cookie-based sessions with refresh tokens, end-to-end tests, bulk pantry operations, highlighting and sorting items that expire soon, unit conversion, and an accessibility audit.
+
+Ideas for what could come next: an error-tracking service, a staging environment, cookie-based sessions with refresh tokens, bulk pantry operations, unit conversion, and an accessibility audit.
+
+## Decisions and lessons
+
+- **"Expires soon" is decided in the browser, never on the server.** Render runs in UTC, so a server-side "today" is wrong for most users. The browser builds today's date from its local date parts and the rule (today up to 3 days ahead) is pinned by tests.
+- **Dates and numbers cross the API as plain text and numbers.** A `DATE` read as a JavaScript Date showed the previous day, and Postgres `NUMERIC` arrives as a string. Expiry dates go out as `YYYY-MM-DD` text and quantities are cast with `::float8`. Tests pin both, in a New York time zone.
+- **Every migration must work with the code that is already live,** because Render applies migrations during the API build. New columns start nullable, and a rename or drop takes two releases.
+- **Migrations run in the build command because Render's free plan has no pre-deploy command.** A manual `pg_dump` of the hosted database comes before any migration PR is merged, and those PRs start as drafts so the merge is a deliberate step.
+- **"Use soon" only labels recipes; it never reorders them.** Reordering would have changed the server's ranking and every ordering test for a small gain.
+- **Ownership tests run with both user orders.** A lookup missing its `user_id` returned the right row in one order and another user's row in the other.
+- **Tests must fail first.** Twice a new test passed before its feature existed. Dropping an `ORDER BY` inside `ARRAY_AGG` also passed every test because the small data happened to come out sorted, so that test was tightened.
+- **The end-to-end tests can't touch real data.** The config refuses to run unless the database is named exactly `pantry_e2e`, and the test servers get their own settings, so they can't fall back to a development `.env`.
 
 ## Known limitations
 
 - On the free hosting plans, the API and the database both sleep when idle, so the first request after a quiet period is slow.
 - No staging environment: a commit that passes CI deploys to production.
-- The web app has unit and integration tests for every screen, hook, and component, but no test renders the whole `App`, and nothing runs the real client against the real API, so a field renamed on one side only is caught only if both sides' tests pin the same name.
+- The web app has unit and integration tests for every screen, hook, and component, and 6 end-to-end tests run the real web app against the real API for sign-in and the main pantry flows (matching, expiry badges and "Use soon", sorting, and keeping users apart). The rest (the recipe page, the home page search, the account page, pantry amounts, removing items) is joined to the API only through each side's own tests, so a field renamed on one side there is caught only if both sides' tests pin the same name. The end-to-end tests run in Chromium only.
 - No error-tracking service, metrics, or dashboards: monitoring is an uptime ping with email alerts, plus searchable logs on the hosting platform.
 - Migrations run during the API's build, and there are no down (undo) migrations: a mistake is fixed with a new migration. Backups of the hosted database are manual (`pg_dump`, see "Database migrations on deploy"), not scheduled.
 - The token is stored in `localStorage`, where any script on the page could read it. Tokens cannot be revoked before they expire, and there is no refresh token, password reset, or email verification.
 - Rate-limit counters are in memory: they reset on restart and aren't shared between multiple server instances. Limits are per IP, so users sharing an address share a budget, and there is no per-account lockout.
 - The home-page selection is lost on reload.
-- The pantry records presence, an optional expiry date, and an optional amount (quantity and unit), and has no bulk operations. Units come from a fixed list kept in three places (migration 003, the server schema, `client/src/units.js`) and aren't converted (2 cup and 500 ml are not compared). Items aren't sorted or highlighted by how soon they expire. Recipe search matches titles and missing ingredients only, because the matches API doesn't send the ingredients you already have.
+- The pantry records presence, an optional expiry date, and an optional amount (quantity and unit), and has no bulk operations. Units come from a fixed list kept in three places (migration 003, the server schema, `client/src/units.js`) and aren't converted (2 cup and 500 ml are not compared). The chosen sort isn't remembered after a reload, and "today" (for the Expired and Soon badges and the "Use soon" label) is read when the page draws, so past midnight they catch up only on the next re-render. The "Use soon" label only labels: recipes keep the server's ranking, which knows nothing about expiry, and expired items are never suggested.
 - Ingredient names are matched exactly, with no synonyms.
 - Accessibility covers the basics (labels, roles, keyboard-operable controls, a visible focus ring, and text contrast checked against WCAG AA) but has not been audited.
 - No visual regression tests: the tests check behavior, not appearance, so a CSS change that breaks the layout still passes CI. The theme also relies on `light-dark()` and `:has(`, which need a current browser.

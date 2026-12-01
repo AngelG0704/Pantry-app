@@ -56,6 +56,18 @@ describe('pantry', () => {
 
   const names = (res) => res.body.map((item) => item.name);
 
+  
+  // A TIMESTAMPTZ is a moment, not a calendar day, so it travels as a full ISO string in UTC.
+  const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+  // addedAt is "now", so a test can't spell out its value. Check its format here,
+  // then hand back the rest of the item for an exact deepEqual.
+  const withoutAddedAt = (item) => {
+    assert.match(item.addedAt, ISO_UTC);
+    const { addedAt: _addedAt, ...rest } = item;
+    return rest;
+  };
+
   describe('authentication', () => {
     const protectedRoutes = [
       ['GET', '/api/pantry'],
@@ -90,7 +102,7 @@ describe('pantry', () => {
       const res = await listPantry(alice);
 
       assert.equal(res.status, 200);
-      assert.deepEqual(res.body, [
+      assert.deepEqual(res.body.map(withoutAddedAt), [
         { id: ids.butter, name: 'butter', expiresOn: null, quantity: null, unit: null },
         { id: ids.egg, name: 'egg', expiresOn: null, quantity: null, unit: null },
       ]);
@@ -102,9 +114,14 @@ describe('pantry', () => {
       const res = await addToPantry(alice, ids.egg);
 
       assert.equal(res.status, 201);
-      assert.deepEqual(res.body, { id: ids.egg, name: 'egg' });
-      assert.deepEqual(names(await listPantry(alice)), ['egg']);
-    });
+      assert.deepEqual(withoutAddedAt(res.body), {
+        id: ids.egg,
+        name: 'egg',
+        expiresOn: null,
+        quantity: null,
+        unit: null,
+      });
+      assert.deepEqual(res.body, await itemOf(alice, ids.egg));    });
 
     it('is idempotent: adding twice returns 200 and creates no duplicate', async () => {
       const first = await addToPantry(alice, ids.egg);
@@ -112,9 +129,22 @@ describe('pantry', () => {
 
       assert.equal(first.status, 201);
       assert.equal(second.status, 200);
+      assert.deepEqual(second.body, first.body);
       assert.deepEqual(names(await listPantry(alice)), ['egg']);
     });
 
+    it('adding an item that is already there returns it unchanged, with its date and amount', async () => {
+      await addToPantry(alice, ids.egg);
+      await patchItem(alice, ids.egg, { expiresOn: '2026-11-10', quantity: 6, unit: 'piece' });
+      const before = await itemOf(alice, ids.egg);
+
+      const res = await addToPantry(alice, ids.egg);
+
+      assert.equal(res.status, 200);
+      assert.equal(res.body.expiresOn, '2026-11-10');
+      assert.equal(res.body.quantity, 6);
+      assert.deepEqual(res.body, before);
+    });
     it('ignores a client-supplied owner and uses the token', async () => {
       const res = await api
         .post('/api/pantry')
@@ -209,7 +239,7 @@ describe('pantry', () => {
       const res = await setExpiry(alice, ids.egg, { expiresOn: '2026-11-10' });
 
       assert.equal(res.status, 200);
-      assert.deepEqual(res.body, {
+      assert.deepEqual(withoutAddedAt(res.body), {
         id: ids.egg,
         name: 'egg',
         expiresOn: '2026-11-10',
@@ -325,7 +355,7 @@ describe('pantry', () => {
       const res = await patchItem(alice, ids.egg, { quantity: 6, unit: 'piece' });
 
       assert.equal(res.status, 200);
-      assert.deepEqual(res.body, {
+      assert.deepEqual(withoutAddedAt(res.body), {
         id: ids.egg,
         name: 'egg',
         expiresOn: null,
@@ -392,7 +422,7 @@ describe('pantry', () => {
       });
 
       assert.equal(res.status, 200);
-      assert.deepEqual(await itemOf(alice, ids.egg), {
+      assert.deepEqual(withoutAddedAt(await itemOf(alice, ids.egg)), {        
         id: ids.egg,
         name: 'egg',
         expiresOn: '2026-12-01',
@@ -475,6 +505,67 @@ describe('pantry', () => {
     }
   });
 
+  describe('addedAt', () => {
+    // Tests pin added_at directly so they never depend on the clock.
+    const setAddedAt = (session, ingredientId, moment) =>
+      pool.query(
+        'UPDATE pantry_items SET added_at = $3 WHERE user_id = $1 AND ingredient_id = $2',
+        [session.user.id, ingredientId, moment]
+      );
+
+    it('lists addedAt as an ISO timestamp string from just now', async () => {
+      const startedAt = Date.now();
+      await addToPantry(alice, ids.egg);
+
+      const { addedAt } = await itemOf(alice, ids.egg);
+
+      assert.equal(typeof addedAt, 'string');
+      assert.match(addedAt, ISO_UTC);
+      const ms = Date.parse(addedAt);
+      assert.ok(ms >= startedAt - 5000 && ms <= Date.now() + 5000, `addedAt ${addedAt} is not recent`);
+    });
+
+    it('returns the stored moment exactly, converted to UTC', async () => {
+      await addToPantry(alice, ids.egg);
+      // 8:30 pm in New York is already the next day in UTC.
+      await setAddedAt(alice, ids.egg, '2026-11-08 20:30:00-05');
+
+      assert.equal((await itemOf(alice, ids.egg)).addedAt, '2026-11-09T01:30:00.000Z');
+    });
+
+    it('PATCH returns addedAt and does not change it', async () => {
+      await addToPantry(alice, ids.egg);
+      await setAddedAt(alice, ids.egg, '2026-01-01T00:00:00Z');
+
+      const res = await patchItem(alice, ids.egg, { expiresOn: '2026-11-10', quantity: 6, unit: 'piece' });
+
+      assert.equal(res.status, 200);
+      assert.equal(res.body.addedAt, '2026-01-01T00:00:00.000Z');
+      assert.equal((await itemOf(alice, ids.egg)).addedAt, '2026-01-01T00:00:00.000Z');
+    });
+
+    it('adding the same ingredient again keeps the first addedAt', async () => {
+      await addToPantry(alice, ids.egg);
+      await setAddedAt(alice, ids.egg, '2026-01-01T00:00:00Z');
+
+      await addToPantry(alice, ids.egg);
+
+      assert.equal((await itemOf(alice, ids.egg)).addedAt, '2026-01-01T00:00:00.000Z');
+    });
+
+    it('removing and adding again gives a new addedAt', async () => {
+      await addToPantry(alice, ids.egg);
+      await setAddedAt(alice, ids.egg, '2026-01-01T00:00:00Z');
+
+      await api.delete(`/api/pantry/${ids.egg}`).set(bearer(alice.token));
+      await addToPantry(alice, ids.egg);
+
+      const { addedAt } = await itemOf(alice, ids.egg);
+      assert.match(addedAt, ISO_UTC);
+      assert.notEqual(addedAt, '2026-01-01T00:00:00.000Z');
+    });
+  });
+
   describe('ownership', () => {
     it('shows each user only their own pantry', async () => {
       await addToPantry(alice, ids.egg);
@@ -483,6 +574,23 @@ describe('pantry', () => {
 
       assert.deepEqual(names(await listPantry(alice)), ['butter', 'egg']);
       assert.deepEqual(names(await listPantry(bob)), ['cheese']);
+    });
+
+    it("returns the caller's own new row when another user already has that ingredient", async () => {
+      // Each user goes first once: which row a query without the user filter would
+      // return depends on how Postgres reads the table, so test both orders.
+        for (const [owner, newcomer] of [[alice, bob], [bob, alice]]) {
+        await pool.query('TRUNCATE pantry_items');
+        await addToPantry(owner, ids.egg);
+        await patchItem(owner, ids.egg, { expiresOn: '2026-11-10', quantity: 6, unit: 'piece' });
+
+        const res = await addToPantry(newcomer, ids.egg);
+
+        assert.equal(res.status, 201);
+        assert.equal(res.body.expiresOn, null);
+        assert.equal(res.body.quantity, null);
+        assert.deepEqual(res.body, await itemOf(newcomer, ids.egg));
+      }
     });
 
     it("does not let one user remove another user's item", async () => {
@@ -579,6 +687,8 @@ describe('pantry', () => {
 
       assert.equal(mine.status, 200);
       assert.equal(mine.body.length, 3);
+      // Without this, the deepEqual below passes even if neither endpoint sends ingredients.
+      assert.deepEqual(mine.body[0].ingredients, ['butter', 'egg']);
       assert.deepEqual(mine.body, publicResult.body);
     });
 

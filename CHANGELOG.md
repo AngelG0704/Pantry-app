@@ -3,6 +3,394 @@
 All notable changes to this project will be further documented in this file, see README.md
 for a more broad information about this project.
 
+## 11-30-2026
+### End-to-end tests are now a required check
+
+No code change and no version bump. `End-to-end tests` was added to the required status
+checks for `main` in GitHub (Settings, Branches), next to `Server tests` and
+`Client lint and build`. A failing end-to-end run now blocks the merge, not only the
+Render deploy.
+
+### Changed
+
+- **README:** the "Recommended workflow" now lists all three checks as required, and
+  notes that the required check names must match the job names in `ci.yml`.
+
+## 11-13-2026
+### Version 1.7.0: End-to-end tests
+
+A new test layer: Playwright drives a real browser (Chromium) against the real web app,
+the real API, and a database of its own, `pantry_e2e`. Until now the server tests called
+the API directly and the web app tests replaced it with mocks, so nothing proved the two
+sides fit together. Six tests now cover sign-in and the main pantry flows, and they run
+in CI as a third job. No change to the app, the API, or the database schema.
+
+### Added
+
+- **`e2e/`**, a folder with its own `package.json` (`@playwright/test` 1.65.1), so
+  Playwright stays out of the server and client dependencies.
+- **`e2e/playwright.config.js`**:
+  - **A database guard.** It refuses to run unless `E2E_DATABASE_URL` names a database
+    called exactly `pantry_e2e` (the URL is parsed, not matched with `endsWith`), and it
+    stops before any server starts.
+  - **It starts both servers.** The API runs on port 3100 after `npm run db:seed`, and
+    the web app on 5174 (`--strictPort`), pointed at that API. Dev servers on 3000 and
+    5173 are never used.
+  - **Every server setting is passed explicitly** (`DATABASE_URL`, `JWT_SECRET`,
+    `BCRYPT_ROUNDS=4`, `CORS_ORIGINS`, high rate limits, `LOG_LEVEL=silent`), so
+    `server/.env` can never fill a gap.
+  - **A fixed browser setup:** Chromium only, time zone `America/New_York`, locale
+    `en-US`.
+  - **CI settings** (with `CI` set): 1 retry, 1 worker, a trace on the retry,
+    `forbidOnly`, and the `github` and HTML reporters.
+- **Six tests:**
+  - `smoke.spec.js`: the home page loads the ingredient list from the API.
+  - `auth.spec.js`: register, log out, log back in, still logged in after a reload.
+  - `pantry-matching.spec.js`: ticked items are saved and listed, and the cards show
+    the exact counts ("3 of 3 ingredients", "2 of 3", "You still need: bread").
+  - `pantry-expiry.spec.js`: the clock is fixed to 2026-11-10 12:00 New York time.
+    "Soon" shows for today and for the 3-day boundary (Nov 13), "Expired" for
+    yesterday, and the whole "Use soon" label matches, with the expired item left out.
+  - `pantry-sort.spec.js`: "Expiry: soonest first" and "Expiry: latest first", with
+    undated items last in both.
+  - `pantry-isolation.spec.js`: two users in separate browser contexts never see each
+    other's pantry, in either direction.
+- **`e2e/tests/helpers.js`**:
+  - `uniqueEmail` and `PASSWORD`.
+  - `register`, `logIn` and `logOut`. Each one waits for the header to show the
+    expected user (or no user), not just for the URL to change.
+  - `openPantry`, which waits for the pantry to **load**, not just the page.
+  - `addToPantry`, which waits for the server's answer: the tick is optimistic, so it
+    waits for the box to be enabled again and still ticked.
+  - `setExpiry`, `pantryList`, `pantryRow` and `recipeCard`.
+- **CI: an `End-to-end tests` job** in `.github/workflows/ci.yml`. It starts Postgres 16
+  with `pantry_e2e`, runs `npm ci` for server, client, and e2e, and installs Chromium
+  with its system libraries. If a test fails, it uploads `e2e/playwright-report` with
+  `actions/upload-artifact@v7`, kept for 7 days. It runs on pull requests and on pushes
+  to `main`, so a red run also holds a Render deploy (`checksPass`).
+- **Dependabot:** an `npm` entry for `/e2e`, so Playwright gets weekly update PRs too.
+- **README:**
+  - A new "End-to-end tests" section: setup, running, what each test checks, how they
+    stay safe, and what to open when one fails.
+  - A third job in the CI table.
+  - Playwright in the tech stack, `e2e/` in the project structure, and the e2e
+    `npm test` under Scripts.
+  - Four troubleshooting rows.
+  - A roadmap row.
+  - The "nothing runs the real client against the real API" limitation rewritten.
+
+### Changed
+
+- Nothing in `server/` or `client/`. Every break in the section below was undone, and
+  `git diff` was checked empty after each one. The suites are unchanged: **205 server
+  tests** and **401 web app tests**, plus the **6 end-to-end tests**.
+- **README tables render again.** 15 tables (Tech stack, Scripts, the configuration
+  variables, "What's covered", the CI pipeline, Troubleshooting, and others) had a blank
+  line between the header row and the `|---|` row, so GitHub showed them as plain text.
+  The blank lines were removed; nothing else in those tables changed.
+
+### Break-it experiments
+
+Every test was seen failing for a bug caused on purpose before it was trusted. Each
+change was made, the tests were run, and the change was undone by hand. Each entry
+gives what the break is, how a real bug like it gets in, how it was spotted (what
+actually failed), and how to fix it.
+
+#### A. The test run pointed at the wrong database
+
+- **What the break is:** running `npx playwright test` with `E2E_DATABASE_URL` unset, or
+  set to the dev database (`.../pantry`).
+- **How it happens:** a new terminal window doesn't have the variable, or the URL gets
+  copied from `server/.env`. Without the guard, the API would start on whatever
+  database it found, `db:seed` would run migrations there, and every run would add test
+  users to the dev data.
+- **How to spot it:** both runs stop in under a second, with exit code 1 (so CI goes
+  red), before either server starts. The messages are
+  `E2E_DATABASE_URL is not set. Set it to the e2e database, ...` and
+  `E2E_DATABASE_URL must point at a database named pantry_e2e, ...`.
+- **How to fix it:** set the variable to the `pantry_e2e` URL.
+
+#### B. Logging in with the wrong password
+
+- **What the break is:** the login step in `auth.spec.js` using a password other than
+  the registered one.
+- **How it happens:** a constant changed in one place, a typo, or a test reusing a user
+  another test made. The API answers 401 and the page stays on `/login`.
+- **How to spot it:** the test fails after 5.5 seconds (the 5-second `expect` timeout).
+  The message is `expect(locator).toBeVisible() failed`, and it names the locator in
+  full: the header link with the user's exact email. The code excerpt points at the
+  helper (`helpers.js:20`), and the stack below it leads to the failing step,
+  `auth.spec.js:16`. The message says *what* never appeared, not *why*. The page
+  snapshot in `test-results/.../error-context.md` shows why: still on the login form,
+  logged out, with `alert: Invalid email or password`.
+- **How to fix it:** register and log in both use `PASSWORD` from `helpers.js`, and
+  every test registers its own user with `uniqueEmail`.
+
+#### C. A field renamed on one side only
+
+- **What the break is:** in the server's `toMatch` (`recipeService.js`),
+  `matchedCount: row.matched_count` became `matched: row.matched_count`. The web app
+  was left alone.
+- **How it happens:** someone tidies a field name or a SQL alias on the server. The web
+  app still reads `recipe.matchedCount`, so every card says
+  "undefined of 3 ingredients". This is the bug class this version exists for. Renaming
+  `matchScore` would not have been the same test: the web app never reads it, so
+  nothing on screen changes.
+- **How to spot it:**
+  - **Server:** 3 of 205 fail, all for `GET /api/recipes/match` in `matching.test.js`,
+    with `Expected values to be strictly equal`. If the rename had updated those tests
+    too, which is the realistic case, none would fail.
+  - **Web app:** 401 of 401 pass. Its tests mock `fetch` with the old name.
+  - **End-to-end:** `pantry-matching.spec.js:27` fails after 5.7 seconds.
+    `Expected substring: "3 of 3 ingredients"`, but the received text is
+    `"Cheese omelette10 min · undefined of 3 ingredientsYou can make this now."`.
+  - The pantry rows passed first, which pins the break to the counts.
+    "You can make this now." was still right, because it comes from
+    `missingIngredients`. A test that only checked that line, or only that a card was
+    visible, would have passed.
+- **How to fix it:** rename it back. When a rename is meant, change the server, the web
+  app, and both sides' tests in one PR, and let the end-to-end test prove they still
+  fit.
+
+#### D. The "Soon" window changed from 3 days to 2
+
+- **What the break is:** `SOON_DAYS = 3` became `2` in `client/src/dates.js`.
+- **How it happens:** a "small tweak" to a business rule without touching its tests or
+  docs. An item exactly 3 days out loses its "Soon" badge and leaves the "Use soon"
+  label, while items 0 to 2 days out don't change.
+- **How to spot it:**
+  - **Web app:** 7 of 401 fail. Five are in `dates.test.js`, starting with "soon means
+    within 3 days": `expected 2 to be 3`. One is a badge test in
+    `PantryExpiryList.test.jsx`, and one is a "Use soon" test in `PantryPage.test.jsx`.
+  - **End-to-end:** `pantry-expiry.spec.js:26` fails after 6.0 seconds, on butter only,
+    the Nov 13 item. It expected `"Soon · expires Nov 13, 2026"` and got
+    `"butterNo amount · expires Nov 13, 2026Edit"`: the badge was simply gone. Egg
+    (today) passed first. A test with only today or tomorrow in it would have stayed
+    green; the boundary date is what catches it.
+- **How to fix it:** restore 3. If the rule is meant to change, change `dates.test.js`,
+  the end-to-end expectation, and the README together.
+
+#### E. "Expiry: latest first" not reversed
+
+- **What the break is:** the `'expiry-desc'` comparator in `client/src/sort.js` used
+  direction `1` instead of `-1`, so it sorted the same as soonest first.
+- **How it happens:** copy-pasting the ascending comparator and forgetting to flip it.
+  The select changes, but the rows don't.
+- **How to spot it:**
+  - **Web app:** 3 of 401 fail: `sort.test.js > expiry-desc`, plus two sorting tests in
+    `PantryPage.test.jsx`. Each prints the expected and received row orders.
+  - **End-to-end:** `pantry-sort.spec.js:33` fails after 6.2 seconds. `toHaveText` with
+    a list prints a row-by-row diff: butter was expected first, and egg came first. The
+    default-order check before it passed, so the select had changed nothing.
+- **How to fix it:** restore `-1`. Keep one comparator per order with the direction as
+  an argument, and a test for each order.
+
+#### F. The pantry not filtered by user
+
+- **What the break is:** in `listPantry` (`server/src/services/pantryService.js`),
+  `WHERE p.user_id = $1` became `WHERE $1::int IS NOT NULL`. The filter is gone, but
+  the query still runs.
+- **How it happens:** a query refactor (a new join, a new list endpoint) drops the user
+  filter. Nothing crashes, and every user sees everyone's pantry: a silent data leak.
+- **How to spot it:**
+  - **Server:** 4 of 205 fail, including "shows each user only their own pantry". The
+    diff shows another user's `{ name: 'egg', ... }` row where `[]` was expected.
+  - **A variant:** simply deleting the `WHERE` line instead fails 56 of 205 with
+    `500 !== 200`. Postgres rejects a query that is sent `$1` and never uses it. That's
+    loud, not a leak, so it's the wrong break for this lesson.
+  - **End-to-end:** `pantry-isolation.spec.js` fails after 5.8 seconds:
+    `getByText('Your pantry is empty.')` was not found. The page snapshot shows the
+    leak. User B is logged in as themselves, and "In your pantry" lists butter, cheese,
+    egg, and milk from other test users, some with those users' dates.
+- **How to fix it:** restore the `WHERE`. Every pantry query filters by the user id from
+  the token, never from the request.
+- **What changed in the test afterwards:** the failure said *what* was missing, not
+  *why*. `openPantry` now waits for the "Add or remove ingredients" picker, which only
+  appears once the pantry has loaded. The test then checks for 0 rows before the
+  empty-state text, so a leak fails with the number of rows that leaked. Checking
+  0 rows first without that wait would pass straight away on the
+  "Loading your pantry…" screen.
+
+#### G. A regression reaching CI
+
+- **What the break is:** a pushed change that makes an end-to-end expectation fail.
+- **How it happens:** any real regression on a PR. With `retries: 1`, a real bug fails
+  twice, and the retry records a trace. The `if: failure()` step uploads the report,
+  and on `main`, Render's `checksPass` holds the deploy.
+- **How to spot it:** not run on purpose. The code went in as one commit, so CI ran
+  once. The red `End-to-end tests` job and its `playwright-report` artifact are what to
+  look for.
+- **How to fix it:** download the artifact, open `index.html`, and open the failed
+  test's trace to see the step where it broke. Fix it and push again.
+
+### Notes
+
+- **Found, not fixed:** `toMatch` also shapes `GET /api/pantry/matches`, the Pantry
+  page's recipes, and no server test checks `matchedCount` there; only
+  `GET /api/recipes/match` is pinned. The end-to-end matching test now covers it
+  through the browser.
+- **`check()` is not "saved":** ticking a pantry item is optimistic, so a checked box
+  proves nothing about the server. `addToPantry` waits for the box to be enabled again
+  (it is disabled while the request is pending) and still ticked (a refusal un-ticks
+  it). Saving a date is not optimistic, so `setExpiry` waits for the row to show the
+  new date.
+- **Labels are matched with `exact: true`.** `getByLabel('Password')` would also match
+  "Password (at least 8 characters)". The header's "Log in" link and the login page's
+  "Log in" button are told apart by role.
+- **The fixed clock includes an offset** (`'2026-11-10T12:00:00-05:00'`). Without one,
+  the time is read in the time zone of the machine running the tests, which on CI is
+  UTC. The sort test has no fixed clock, because its order doesn't depend on today.
+- **Every `expect` is awaited.** A missing `await` lets a test pass without checking
+  anything, so each step was checked for it.
+- **`pantry_e2e` keeps the users the tests create.** Each test makes its own, so
+  nothing needs resetting. The isolation break showed what that leftover data looks
+  like when a filter is missing.
+- **Not yet a required check:** `End-to-end tests` joins `main`'s required checks once
+  it has been green on a few PRs.
+
+## 11-13-2026
+### Version 1.6.0: Expiry-aware pantry
+
+The pantry learns to sort and highlight by expiry, and recipes learn which of your
+ingredients they use. This entry covers the server part (12A-1, PR #50, deployed on
+11-12-2026), the `POST /api/pantry` change (12A-2a, PR #52), the Pantry page's badges
+and sorting (12A-2: code in PR #53, its README and CHANGELOG in PR #54), recipe search
+by any ingredient with the "Use soon" label (12A-3, PR #55), and scroll frames sized to
+their first 8 items (12A-4). No migration: every new field comes from data that was
+already stored.
+
+### Added
+
+- **`addedAt` on pantry items.** `GET /api/pantry` and `PATCH /api/pantry/:ingredientId`
+  items are now `{ id, name, expiresOn, quantity, unit, addedAt }`. `addedAt` is the
+  existing `added_at` column as an ISO timestamp in UTC, such as
+  `"2026-11-09T01:30:00.000Z"`. Adding an ingredient that is already there keeps the
+  first `addedAt`; removing it and adding it again gives a new one.
+- **`ingredients` on matches.** Each result from `GET /api/recipes/match` and
+  `GET /api/pantry/matches` now includes every ingredient of the recipe, alphabetically,
+  next to `missingIngredients`. Ranking is unchanged.
+- **Web app: Expired and Soon badges.** A pantry row's status reads like
+  "6 pieces · Soon · expires Nov 10, 2026". Soon means today up to 3 days ahead (today
+  is soon, not expired; day 4 gets no badge), and items without a date get none. Expired
+  and soon rows are tinted, with a bar on the left, in red and amber.
+- **Web app: Sort by.** A select under the pantry search with six orders: Expiry:
+  soonest first (the default), Expiry: latest first, Recently added, Oldest added,
+  Name: A–Z, and Name: Z–A. Items without a date go last in both expiry orders, ties go
+  by name A–Z, and an ingredient that was just ticked (the server hasn't answered yet)
+  counts as the newest. The search filters first, then what is left is sorted. The
+  control is hidden for an empty pantry and stays when a search matches nothing.
+- **Web app: "Use soon" label on recipes.** On the Pantry page, a recipe that uses a
+  pantry item expiring soon gets one amber line, such as
+  "Use soon: milk (today), egg (in 2 days)": `today`, `tomorrow`, or `in N days`,
+  soonest first, ties by name A–Z. Only soon items count (today up to 3 days ahead, the
+  same rule as the badges); expired and undated items are left out. The label never
+  changes the order the server sent, and the home page shows none.
+- `sort.js` (`SORT_OPTIONS`, `DEFAULT_SORT`, `sortPantry`); `daysUntil`, `expiryStatus`,
+  `todayLocal`, and `SOON_DAYS` in `dates.js`; the `PantrySortSelect` component; a
+  `soonItems` prop on `RecipeResults` (`[{ name, daysLeft }]`, default none);
+  `--color-warning` in the stylesheet (`light-dark(#8a5300, #f0b45a)`: 5.2:1 and 6.3:1
+  against its badge tint; danger badges are 5.6:1 and 5.3:1), also used by the
+  `.use-soon` chip.
+- The `useScrollFrame(listRef, scrollAfter)` hook, which returns the measured height in
+  px or `null`; the `--frame-height` CSS variable it sets; and `src/test/fakeResizeObserver.js`
+  for the tests.
+- **9 server tests** (196 → 205) and **88 web app tests** (313 → 401).
+
+### Changed
+
+- **`POST /api/pantry` returns the whole item**, `{ id, name, expiresOn, quantity, unit,
+  addedAt }`, the same shape as `GET` and `PATCH`: `201` with the new item, or `200`
+  with the existing row unchanged (keeping its first `addedAt`). It used to return only
+  the ingredient, `{ id, name }`.
+- **Pantry page order:** the list follows the chosen sort instead of the catalog order.
+  With no dates, the default falls back to name A–Z, so a pantry without dates looks
+  the same as before.
+- `usePantry` keeps `addedAt` in `details`, including from the `POST` response, stored
+  once the request has answered.
+- **Recipe search on the Pantry page** finds a recipe by its title or by any of its
+  ingredients, ones you have as well as missing ones. It used to look at the title and
+  the missing ingredients only. It now reads the `ingredients` field the matches API
+  has sent since 12A-1.
+- `expiryStatus` counts days with the new `daysUntil`, so the badges and the label's
+  "in N days" share one calculation. The Pantry page reads `today` once per render and
+  passes the same value to the list and the label.
+- **Scroll frames are measured.** Past 8 items, the pantry list and the recipe results
+  scroll in a frame exactly 8 items tall, whatever those items' heights: an open row, a
+  card with "You still need" or "Use soon", or text wrapping on a narrow screen. The
+  frame used to be a fixed guess (`24rem` and `40rem`) that could cut an item in half or
+  show more or fewer than 8. A row opened among the first 8 grows the frame, so its forms
+  are never cut off. The frame is still at most 60% (pantry) or 70% (recipes) of the
+  screen's height.
+
+### Notes
+
+- `added_at` is a `TIMESTAMPTZ`, a moment rather than a calendar day, so it needs no
+  `to_char` like `expires_on` does: node-postgres reads it as a JS Date and JSON writes
+  it in UTC. The alias is quoted (`"addedAt"`); unquoted, Postgres lowercases it to
+  `addedat`.
+- Tests that compare a whole item check `addedAt`'s format and compare the other fields
+  exactly, rather than copying the value from the response, which would accept anything.
+- `ARRAY_AGG` keeps its `ORDER BY`: removing it still passed every test, because the
+  small test data happened to come out sorted, but Postgres guarantees no order without
+  it.
+- "Expires soon" is decided in the browser, not on the server: Render runs in UTC, so
+  the server's "today" turns into tomorrow every evening in New York. `todayLocal()`
+  builds the date from the local year, month, and day, never `toISOString()`. It is read
+  each time the page draws, so past midnight the badges catch up on the next re-render.
+- `INSERT … ON CONFLICT DO NOTHING RETURNING` returns no row when the ingredient is
+  already there, so `POST` reads the item with a second query to serve the `200` case.
+- The `POST` ownership test runs with both user orders: a lookup missing `user_id`
+  returned the right row with one order and the other user's row with the other.
+- PR #52 also carried the client commit that added `expiryStatus`, `todayLocal`, and
+  `SOON_DAYS`, because the server branch was created from the client branch instead of
+  `main`. It was tested and harmless; new branches now name their base
+  (`git switch -c <new> main`).
+- The Pantry page tests fix the clock at Nov 1, 2026, noon, so their dates don't change
+  meaning with the day the tests run. Only `Date` is faked
+  (`vi.useFakeTimers({ toFake: ['Date'] })`), so `userEvent` and `findBy` keep real
+  timers. One test sets 11:30 pm to check that the local day is used; on a CI runner in
+  UTC the local and UTC days agree, so that check only bites west of UTC (`dates.test.js`
+  covers `todayLocal` itself).
+- `sortPantry` copies before sorting: `Array.prototype.sort` reorders the array it is
+  called on.
+- Break-it findings: passing a `Date` as `today` blanks the page, and only the page
+  tests notice, since the list tests pass a string. Checking "soon" before "expired"
+  turns every past date into "Soon", because "before today" lies inside "3 days or
+  less". Sorting before or after filtering gives the same list (filtering keeps order,
+  and each item's place depends only on itself), so the page filters first, the cheaper
+  of the two.
+- The "Use soon" label only labels, by choice: re-ranking by expiry would have changed
+  the server's order, the ordering tests, and "ranking unchanged". The server still
+  sends no expiry on matches; the page works the label out from `ingredients`, the
+  pantry's dates, and the local day.
+- The label is built from the whole pantry, not the searched list, so typing in
+  "Search your pantry" never changes the recipe labels.
+- `RecipeResults` takes `{ name, daysLeft }` rather than dates, so it needs no `today`
+  of its own. The prop is called `soonItems`, not `useSoon`: a name starting with
+  `use` reads like a React hook.
+- The recipe fixtures in the web app tests got `ingredients` first, in a change of its
+  own: spreading a missing field (`...recipe.ingredients`) throws, so the search change
+  would otherwise have failed tests for the wrong reason.
+- The frame height runs from the top of item 1 to the bottom of item 8
+  (`getBoundingClientRect`), so the gaps between cards are included and scrolling
+  doesn't change it. It is rounded up and set inline as `--frame-height`; the CSS keeps
+  the screen cap and the old guess as the fallback:
+  `max-height: min(var(--frame-height, 24rem), 60vh)`. Without `ResizeObserver` no
+  height is set, so the fallback applies.
+- The `ResizeObserver` watches the first 8 items, not the list: once the frame is
+  capped, a row opening inside it doesn't change the list's own size. Opening a row also
+  re-renders only that row, not the list, so the observer is what triggers the new
+  measurement.
+- The hook measures after every render (`useLayoutEffect` with no dependency list, so
+  before paint), because a sort or a search can change which items come first without
+  changing how many there are. Setting the same height again is a no-op, so it can't
+  loop; a test pins that, and oxlint's `exhaustive-deps` warning is off for that line.
+- jsdom does no layout and has no `ResizeObserver`. The new tests use a fake observer
+  they fire by hand and stubbed `getBoundingClientRect` values (the first row starts at
+  100, not 0, so the hook must subtract it). The existing scroll-frame tests take the
+  fallback path and pass unchanged.
+
+
 ## 11-08-2026
 ### Version 1.5.0: Pantry quantities
 
