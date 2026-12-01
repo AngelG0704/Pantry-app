@@ -13,6 +13,7 @@ import {
   setPantryExpiry,
   updatePantryItem,
 } from './api.js';
+import { monitoring } from './monitoring.js';
 
 const API = 'http://api.test';
 
@@ -28,10 +29,12 @@ let fetchMock;
 beforeEach(() => {
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
+  vi.spyOn(monitoring, 'captureError').mockImplementation(() => {});
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   setUnauthorizedHandler(null);
 });
 
@@ -126,6 +129,70 @@ describe('failures become ApiError', () => {
     fetchMock.mockRejectedValueOnce(abort);
 
     await expect(getIngredients()).rejects.toBe(abort);
+  });
+});
+
+describe('error tracking', () => {
+  it('reports a server error (5xx) with the request id from the response', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Something went wrong' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json', 'X-Request-Id': 'req-9' },
+      })
+    );
+
+    await expect(getIngredients()).rejects.toMatchObject({ status: 500 });
+
+    expect(monitoring.captureError).toHaveBeenCalledTimes(1);
+    const [err, context] = monitoring.captureError.mock.calls[0];
+    expect(err).toBeInstanceOf(ApiError);
+    expect(context).toEqual({ requestId: 'req-9' });
+  });
+
+  it('reports a 5xx whose body is not JSON, with no request id', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('<html>Bad gateway</html>', { status: 502 }));
+
+    await expect(getIngredients()).rejects.toMatchObject({ status: 502 });
+
+    expect(monitoring.captureError).toHaveBeenCalledTimes(1);
+    expect(monitoring.captureError.mock.calls[0][1]).toEqual({ requestId: undefined });
+  });
+
+  it('reports a network failure', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    await expect(getIngredients()).rejects.toBeInstanceOf(ApiError);
+
+    expect(monitoring.captureError).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not report client errors (4xx)', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'A valid email is required' }, 400));
+    await expect(loginUser('nope', 'x')).rejects.toMatchObject({ status: 400 });
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Not found' }, 404));
+    await expect(getRecipe(99)).rejects.toMatchObject({ status: 404 });
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Invalid token' }, 401));
+    await expect(getCurrentUser('old-token')).rejects.toMatchObject({ status: 401 });
+
+    expect(monitoring.captureError).not.toHaveBeenCalled();
+  });
+
+  it('does not report a cancelled request', async () => {
+    fetchMock.mockRejectedValueOnce(new DOMException('aborted', 'AbortError'));
+
+    await expect(getIngredients()).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(monitoring.captureError).not.toHaveBeenCalled();
+  });
+
+  it('does not report a success', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse([]));
+
+    await getIngredients();
+
+    expect(monitoring.captureError).not.toHaveBeenCalled();
   });
 });
 

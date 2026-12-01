@@ -24,8 +24,9 @@ Version history lives in [CHANGELOG.md](CHANGELOG.md).
 - **Full stack, deployed:** React and Vite on Render, an Express API on Render, PostgreSQL on Neon.
 - **Gated releases:** `main` is protected, every change goes through a pull request, and Render deploys only after CI passes.
 - **Versioned database migrations** with a ledger table and a runner, applied in production during the API build.
-- **612 automated tests:** 205 for the server, 401 for the web app, and 6 end-to-end tests in a real browser, all run in CI.
+- **650 automated tests:** 223 for the server, 421 for the web app, and 6 end-to-end tests in a real browser, all run in CI.
 - **Hardened API:** password hashing with bcrypt, JWT sessions, security headers, a CORS allowlist, rate limiting, and schema-validated input.
+- **Error tracking (optional):** unexpected server and browser errors go to Sentry with the request id and no personal data; off until you set a DSN.
 - **Expiry-aware pantry:** amounts, expiry dates, "Expired" and "Soon" badges, sorting, and recipes labelled with the items to use soon.
 ---
 
@@ -40,9 +41,9 @@ Version history lives in [CHANGELOG.md](CHANGELOG.md).
 - **Matching from your saved pantry**, updating live as you add and remove ingredients
 - **A web app** (React) with an ingredient picker, ranked results, recipe details,
   and a pantry screen with amounts, expiry dates, "Expired" and "Soon" badges, sorting, search, and recipes labelled with the pantry items to use soon, in a warm theme with full light and dark modes
-- **A tested, hardened stack:** 205 server tests, 401 web app tests, and 6 end-to-end tests in a real browser, rate limiting, a CORS allowlist, security headers, and schema-validated input
+- **A tested, hardened stack:** 223 server tests, 421 web app tests, and 6 end-to-end tests in a real browser, rate limiting, a CORS allowlist, security headers, and schema-validated input
 - **Production-ready:** health checks, graceful shutdown, safety checks on
-  production settings, structured logs with request ids, and a CI pipeline that
+  production settings, structured logs with request ids, optional Sentry error tracking, and a CI pipeline that
   gates deployment
 
 ## Tech stack
@@ -58,6 +59,7 @@ Version history lives in [CHANGELOG.md](CHANGELOG.md).
 | Input validation | `zod` |
 | Security | `helmet` (headers), `cors` (origin allowlist), `express-rate-limit` |
 | Logging | `pino` and `pino-http` (structured JSON logs) |
+| Error tracking | Sentry (`@sentry/node`, `@sentry/react`, `@sentry/vite-plugin`), optional |
 | Configuration | `dotenv` (server), Vite environment files (client) |
 | Automated tests | Node's built-in test runner and `supertest` (server); Vitest, jsdom, and React Testing Library (client); Playwright with Chromium (end-to-end) |
 | Manual API testing | Postman |
@@ -279,6 +281,9 @@ Optional settings, all validated at startup:
 | `RATE_LIMIT_LOGIN_MAX` | `10` | Failed logins per 15 minutes per IP |
 | `RATE_LIMIT_REGISTER_MAX` | `20` | Registrations per hour per IP |
 | `BCRYPT_ROUNDS` | `12` | Password hashing cost (4 to 15). Lower values are for tests only. |
+| `SENTRY_DSN` | empty (off) | Sentry project address for the API. Must be a URL when set; leave it empty to turn error tracking off. |
+| `SENTRY_ENVIRONMENT` | `NODE_ENV` | The environment name shown on Sentry events |
+| `SENTRY_RELEASE` | Render's commit hash | The release name shown on Sentry events |
 
 Notes:
 
@@ -539,7 +544,7 @@ is where `have` comes from: ids in the URL, or the user's saved pantry.
 
 ## Testing
 
-The server has **205 automated tests** and runs against a separate database, so it never touches your development data. The web app has **401 tests** that run without a server or a network. Run them separately: `npm test` in `server/` and in `client/`. On top of both, **6 end-to-end tests** drive a real browser against the real web app, API, and a database of their own (see "End-to-end tests" below).
+The server has **223 automated tests** and runs against a separate database, so it never touches your development data. The web app has **421 tests** that run without a server or a network. Run them separately: `npm test` in `server/` and in `client/`. On top of both, **6 end-to-end tests** drive a real browser against the real web app, API, and a database of their own (see "End-to-end tests" below).
 
 ### One-time setup
 
@@ -587,12 +592,13 @@ npm test -- --test-name-pattern="tampered"
 | `auth.test.js` | 25 | Hashing, login rules, token forgery, expiry, deleted accounts, creation date |
 | `matching.test.js` | 22 | Ranking, scoring, missing and full ingredient lists, `maxMissing`, input validation |
 | `pantry.test.js` | 97 | Authentication on every route, ownership (both user orders), idempotency, cascade, pantry matching, expiry dates (exact `YYYY-MM-DD`, validation, other users' items), amounts (numbers not strings, partial updates, every unit through the database check, rejected rather than rounded decimals), `addedAt` (ISO in UTC, kept on PATCH and re-add, new after remove), `POST` returning the whole item (`200` leaves the existing row unchanged) |
-| `errorHandler.test.js` | 4 | Internals never leak to clients; only server errors are logged as errors |
+| `errorHandler.test.js` | 8 | Internals never leak to clients; only server errors are logged as errors and reported to error tracking, and a tracking failure never changes the answer |
 | `security.test.js` | 10 | Headers, CORS allowlist and preflight, body size limit |
 | `rateLimit.test.js` | 8 | Limiter behavior, and which limiter guards which route |
 | `validation.test.js` | 10 | Error shape, normalization, messages clients rely on |
-| `health.test.js` | 6 | Health and liveness checks, and database outages becoming controlled responses |
-| `config.test.js` | 7 | Startup checks, run in a fresh process for each case |
+| `health.test.js` | 8 | Health and liveness checks, database outages becoming controlled responses, and an outage reported once per throttle window |
+| `config.test.js` | 10 | Startup checks (including `SENTRY_DSN`), run in a fresh process for each case |
+| `monitoring.test.js` | 9 | Error tracking is a no-op without a DSN; privacy-safe options; request id and user id tags; throttling; bodies, cookies, query strings, and credential headers removed |
 | `observability.test.js` | 9 | Request ids, log levels, and that no secrets reach the logs |
 
 ### How the tests stay safe and repeatable
@@ -622,7 +628,8 @@ Before each test the page is emptied and mocks are reset.
 
 | Area | Files (tests) | What it guards |
 |---|---|---|
-| API layer | `api.test.js` (22) | Request building, `ApiError`, network and abort handling, the unauthorized handler, partial-update bodies |
+| API layer | `api.test.js` (28) | Request building, `ApiError`, network and abort handling, the unauthorized handler, partial-update bodies, and which failures are reported to error tracking (5xx and network, never 4xx or a cancel) |
+| Error tracking | `monitoring.test.js` (12), `ErrorBoundary.test.jsx` (2) | A no-op without a DSN, Sentry loaded only when one is set, early errors kept until it loads, a failed load harmless, personal data removed, the crash screen and its report |
 | Session | `AuthProvider.test.jsx` (11), `RequireAuth.test.jsx` (3), `tokenStorage.test.js` (5), `formErrors.test.js` (4) | Session states, login, register, logout, token storage that never throws, protected pages, form error mapping |
 | Auth pages | `LoginPage.test.jsx` (6), `RegisterPage.test.jsx` (11), `AccountPage.test.jsx` (2) | Redirects, per-field errors, the submitting state, the creation date |
 | Search | `HomePage.test.jsx` (18), `useSearchState.test.js` (9), `useRecipeMatches.test.js` (8), `useIngredients.test.js` (6) | Picking, the 50-ingredient limit, searching, aborted requests, error and retry |
@@ -725,8 +732,8 @@ Three jobs run in parallel, each on a fresh Linux machine:
 
 | Job | What it does |
 |---|---|
-| **Server tests** | Starts PostgreSQL 16, installs from the lockfile, writes its own `.env.test` (throwaway values only), and runs all 205 tests |
-| **Client lint, test, and build** | Installs from the lockfile, runs oxlint, runs the 401 web app tests, and builds the production bundle |
+| **Server tests** | Starts PostgreSQL 16, installs from the lockfile, writes its own `.env.test` (throwaway values only), and runs all 223 tests |
+| **Client lint, test, and build** | Installs from the lockfile, runs oxlint, runs the 421 web app tests, and builds the production bundle |
 | **End-to-end tests** | Starts PostgreSQL 16 with a `pantry_e2e` database, installs the server, client, and e2e lockfiles and Chromium, and runs the 6 Playwright tests (which start the API and the web app themselves). A failing test is retried once; if it still fails, the HTML report (with a trace of the retry) is uploaded as an artifact for 7 days |
 
 The workflow has read-only repository permissions, and a newer push cancels an
@@ -798,12 +805,15 @@ written to Git):
 | `DATABASE_URL` | The hosted database's **direct** connection string (secret). It must include `sslmode=require`. |
 | `JWT_SECRET` | A **new** secret for production, not the one you use locally (secret) |
 | `CORS_ORIGINS` | The web app's exact address, for example `https://your-client.onrender.com` (no trailing slash) |
+| `SENTRY_DSN` | Optional: the API project's Sentry address (secret). Unset keeps error tracking off. See "Setting up Sentry". |
 
 **Web app service:**
 
 | Variable | Value |
 |---|---|
 | `VITE_API_URL` | The API's `https://` address. **This is embedded when the app is built**, so changing it requires a rebuild (a manual deploy). |
+| `VITE_SENTRY_DSN` | Optional: the web app project's Sentry address. Also embedded at build time. |
+| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Optional, build time only (secret): upload source maps so browser errors show readable stack traces. Without the token, no maps are built or uploaded. |
 
 ### First deployment, step by step
 
@@ -883,7 +893,35 @@ check each provider's current terms.
   alert, then delete it.
 - **Shutdown and crashes.** On `SIGTERM` or `SIGINT` the server finishes in-flight
   requests, closes the database pool, and exits. Unhandled errors are logged as
-  `fatal` before the process exits.
+  `fatal` and (with error tracking on) sent to Sentry, which gets up to 2 seconds to
+  deliver before the process exits.
+- **Error tracking (optional).** With a Sentry DSN set, the API reports every 5xx
+  error, crash, and unhandled rejection, and a database outage seen by `/api/health`
+  (at most once every 5 minutes). The web app reports 5xx answers, network failures,
+  and errors thrown while rendering (which show a "Something went wrong" screen
+  instead of a blank page). Each event carries the request id, so it matches a log
+  line. Expected errors (every 4xx, a cancelled request) are never reported. Request
+  bodies, cookies, query strings, `Authorization` headers, and emails never leave
+  the app. With no DSN nothing is loaded or sent, and the browser never downloads
+  the Sentry code.
+
+### Setting up Sentry
+
+1. Create a free Sentry account and two projects, one **Node** (the API) and one
+   **React** (the web app). Copy each project's DSN.
+2. Create an auth token that can upload source maps (organization settings, then
+   Auth Tokens).
+3. In Render, set `SENTRY_DSN` on the API service, and `VITE_SENTRY_DSN`,
+   `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT` on the web app service,
+   then redeploy both. The DSN and release are embedded in the web app at build
+   time, so the web app needs a rebuild.
+4. Check it: cause one error and look for the event, with a readable stack trace,
+   in Sentry. A wrong password or a missing recipe must create no event.
+5. Optional: add a Sentry alert rule that emails you about new issues.
+
+To try it locally, put `SENTRY_DSN` in `server/.env` (restart the server) and
+`VITE_SENTRY_DSN` in `client/.env.local`, then throw an error on purpose and remove
+it afterwards. Tests and end-to-end runs always keep error tracking off.
 
 ---
 
@@ -901,6 +939,7 @@ check each provider's current terms.
 | `BCRYPT_ROUNDS must be at least 10 in production` | A test setting leaked into production: remove `BCRYPT_ROUNDS` or set it to 10 or more. |
 | `LOG_LEVEL must be one of...` on startup | A typo in `LOG_LEVEL`. |
 | Changes to `.env` have no effect | It is read once at startup. Stop and restart the server. |
+| No events appear in Sentry | The DSN is unset, empty, or for the wrong project. The server logs "error tracking enabled" at startup when it is on; the web app's DSN is embedded at build time, so redeploy it after changing `VITE_SENTRY_DSN`. A browser extension that blocks trackers can also stop the web app's events. 4xx errors are never sent, by design. |
 | `401` on a protected route | The token is missing, malformed, or expired (tokens last one hour). Log in again. |
 | `429 Too many requests` while testing by hand | A rate limit tripped. Restart the dev server to reset the in-memory counters, or raise the limits in `.env`. |
 | Everyone gets `429` at once in production | `TRUST_PROXY` is too low, so all users look like one address. Check it as described under Deployment. |
@@ -946,9 +985,10 @@ check each provider's current terms.
 | 11 | Pantry details: expiry dates, then amounts (quantity and unit) (v1.4.0 and v1.5.0) | Done |
 | 12 | Expiry-aware pantry: badges, sorting, recipe search by any ingredient, "Use soon" labels, measured scroll frames (v1.6.0) | Done |
 | E | End-to-end tests: Playwright in Chromium for sign-in and the pantry flows, against the real web app, API, and database, run in CI (v1.7.0) | Done |
+| 14 | Error tracking: optional Sentry for the API and the web app, an error boundary, request ids on events, source maps (v1.8.0) | Done |
 
 
-Ideas for what could come next: an error-tracking service, a staging environment, cookie-based sessions with refresh tokens, bulk pantry operations, unit conversion, and an accessibility audit.
+Ideas for what could come next: a staging environment, cookie-based sessions with refresh tokens, bulk pantry operations, unit conversion, and an accessibility audit.
 
 ## Decisions and lessons
 
@@ -959,6 +999,7 @@ Ideas for what could come next: an error-tracking service, a staging environment
 - **"Use soon" only labels recipes; it never reorders them.** Reordering would have changed the server's ranking and every ordering test for a small gain.
 - **Ownership tests run with both user orders.** A lookup missing its `user_id` returned the right row in one order and another user's row in the other.
 - **Tests must fail first.** Twice a new test passed before its feature existed. Dropping an `ORDER BY` inside `ARRAY_AGG` also passed every test because the small data happened to come out sorted, so that test was tightened.
+- **Error tracking is optional and loaded on demand.** Sentry's browser code is about 460 kB, so it is a separate chunk that is fetched only when a DSN is set; the main bundle stayed at 288 kB. Only 5xx and network failures are reported, since a 4xx is the app working as designed, and events are scrubbed of bodies, cookies, query strings, and credential headers before they leave.
 - **The end-to-end tests can't touch real data.** The config refuses to run unless the database is named exactly `pantry_e2e`, and the test servers get their own settings, so they can't fall back to a development `.env`.
 
 ## Known limitations
@@ -966,7 +1007,7 @@ Ideas for what could come next: an error-tracking service, a staging environment
 - On the free hosting plans, the API and the database both sleep when idle, so the first request after a quiet period is slow.
 - No staging environment: a commit that passes CI deploys to production.
 - The web app has unit and integration tests for every screen, hook, and component, and 6 end-to-end tests run the real web app against the real API for sign-in and the main pantry flows (matching, expiry badges and "Use soon", sorting, and keeping users apart). The rest (the recipe page, the home page search, the account page, pantry amounts, removing items) is joined to the API only through each side's own tests, so a field renamed on one side there is caught only if both sides' tests pin the same name. The end-to-end tests run in Chromium only.
-- No error-tracking service, metrics, or dashboards: monitoring is an uptime ping with email alerts, plus searchable logs on the hosting platform.
+- Error tracking is optional and off until you set a Sentry DSN. There are no metrics or dashboards, and no performance tracing or session replay: monitoring is an uptime ping with email alerts, searchable logs on the hosting platform, and (when on) Sentry's issue list. Errors that happen in the first moments of a page load, before the Sentry chunk arrives, are kept (up to 20) and sent once it loads; if the chunk is blocked, they are lost. Network failures are reported too, so a visitor who is simply offline can add noise.
 - Migrations run during the API's build, and there are no down (undo) migrations: a mistake is fixed with a new migration. Backups of the hosted database are manual (`pg_dump`, see "Database migrations on deploy"), not scheduled.
 - The token is stored in `localStorage`, where any script on the page could read it. Tokens cannot be revoked before they expire, and there is no refresh token, password reset, or email verification.
 - Rate-limit counters are in memory: they reset on restart and aren't shared between multiple server instances. Limits are per IP, so users sharing an address share a budget, and there is no per-account lockout.

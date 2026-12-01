@@ -18,7 +18,10 @@ for (const name of [
   'RATE_LIMIT_GENERAL_MAX',
   'RATE_LIMIT_LOGIN_MAX',
   'RATE_LIMIT_REGISTER_MAX',
-  'LOG_LEVEL'
+  'LOG_LEVEL',
+  'SENTRY_DSN',
+  'SENTRY_ENVIRONMENT',
+  'SENTRY_RELEASE'
 ]) {
   delete baseEnv[name];
 }
@@ -72,6 +75,14 @@ const cases = [
   ],
   ['refuses an invalid PORT', { PORT: '99999' }, false, /PORT/],
   ['refuses an unknown LOG_LEVEL', { LOG_LEVEL: 'loud' }, false, /LOG_LEVEL/],
+  [
+    'accepts a valid SENTRY_DSN',
+    { SENTRY_DSN: 'https://abc123@o0.ingest.sentry.io/1' },
+    true,
+    null,
+  ],
+  ['treats an empty SENTRY_DSN as disabled', { SENTRY_DSN: '' }, true, null],
+  ['refuses a SENTRY_DSN that is not a URL', { SENTRY_DSN: 'not-a-url' }, false, /SENTRY_DSN/],
 ];
 
 describe('configuration checks at startup', () => {
