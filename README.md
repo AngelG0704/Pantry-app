@@ -744,10 +744,13 @@ ignores case; Linux does not).
 2. Wait for all three checks to pass.
 3. Merge into `main`. Render then deploys the commit, but only if its checks passed,
    so a failing end-to-end run on `main` holds the deploy too.
-4. Keep **Server tests** and **Client lint and build** as required checks for `main`, so a failing check blocks the merge. Add **End-to-end tests** as a third once it has been green on a few pull requests.
+4. Keep all three checks (**Server tests**, **Client lint and build** and **End-to-end tests**) as required checks for `main`, so a failing check blocks the merge.
 
-In your GitHub repository settings, require both checks before merging into `main`
-(if your plan supports it for private repositories).
+In your GitHub repository settings (Settings, then Branches), require all three checks
+before merging into `main` (if your plan supports it for private repositories). The
+names must match the `name:` of each job in `.github/workflows/ci.yml` exactly; if a
+job is renamed, update the required check too, or merges will wait for a check that
+never runs.
 
 ---
 
