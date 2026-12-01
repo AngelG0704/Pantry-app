@@ -84,6 +84,16 @@ if (!LOG_LEVELS.includes(logLevel)) {
     throw new Error(`LOG_LEVEL must be one of : ${LOG_LEVELS.join(',')}.`);
 }
 
+const sentryDsn = process.env.SENTRY_DSN?.trim() ?? '';
+
+if (sentryDsn !== '') {
+    try {
+        new URL(sentryDsn);
+    } catch {
+        throw new Error('SENTRY_DSN must be a valid URL (or left empty to turn error tracking off).');
+    }
+}
+
 export const config = {
     nodeEnv,
     isProduction,
@@ -94,6 +104,11 @@ export const config = {
     corsOrigins,
     trustProxy,
     logLevel,
+    sentry: {
+        dsn: sentryDsn,
+        environment: process.env.SENTRY_ENVIRONMENT || nodeEnv,
+        release: process.env.SENTRY_RELEASE || process.env.RENDER_GIT_COMMIT || undefined,
+    },
     rateLimits: {
         general: readPositiveInteger('RATE_LIMIT_GENERAL_MAX', 300),
         login: readPositiveInteger('RATE_LIMIT_LOGIN_MAX', 10),

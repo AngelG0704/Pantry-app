@@ -3,6 +3,93 @@
 All notable changes to this project will be further documented in this file, see README.md
 for a more broad information about this project.
 
+## 12-01-2026
+### Version 1.8.0: Error tracking
+
+Optional error tracking with Sentry, on the API and in the web app. Until now a failure
+in production showed up only in the Render logs. Now an unexpected error reaches
+Sentry with its stack trace and the request id, so it can be matched to a log line.
+Everything is off until a Sentry DSN is set: with no DSN the app behaves exactly as
+before, nothing extra is downloaded, and tests, CI, and the end-to-end runs are
+unaffected. No database change and no change to any API response.
+
+### Added
+
+- **API (`@sentry/node`):**
+  - **`server/src/monitoring.js`:** a small wrapper (`init`, `captureError`, `flush`).
+    Every call does nothing until it is given a DSN.
+  - **What is reported:** every 5xx that reaches the error handler, uncaught
+    exceptions, unhandled rejections, and a database outage seen by `/api/health`.
+    The outage report is throttled to once every 5 minutes, so an uptime monitor
+    pinging every minute cannot flood Sentry. Every 4xx (including malformed JSON and
+    oversized bodies) is never reported.
+  - **Crashes get time to be delivered:** the crash handlers and a normal shutdown
+    wait up to 2 seconds for Sentry before the process exits.
+  - **Tags:** the request id, and the numeric user id only.
+  - **Privacy:** `sendDefaultPii` is off, tracing is off, and every event is cleaned
+    before it is sent: no request body, cookies, query string, or `Authorization` and
+    `Cookie` headers.
+  - **A tracking failure never changes an answer:** if reporting itself throws, the
+    client still gets its normal response and a warning is logged.
+- **Settings (all optional):** `SENTRY_DSN` (a URL when set, empty means off; a
+  value that is not a URL stops the server at startup), `SENTRY_ENVIRONMENT`
+  (default `NODE_ENV`), and `SENTRY_RELEASE` (default Render's commit hash).
+- **Web app (`@sentry/react`):**
+  - **`client/src/monitoring.js`:** the same wrapper for the browser, started from
+    `VITE_SENTRY_DSN` in `main.jsx`.
+  - **Loaded on demand.** Sentry's browser code is about 460 kB, so it is a separate
+    chunk fetched only when a DSN is set. The main bundle stays at 288 kB (it was
+    752 kB when Sentry was built in). Errors raised while the chunk loads are kept
+    (up to 20) and sent once it arrives. If the chunk is blocked or offline, nothing
+    breaks.
+  - **`ErrorBoundary`:** an error thrown while rendering now shows a "Something went
+    wrong" screen with a "Reload the app" link, in the style of the 404 page,
+    instead of a blank page. There was no boundary before. It also reports the error.
+  - **`api.js` reports** 5xx answers (tagged with the response's `X-Request-Id`) and
+    network failures. It never reports a 4xx, a 401, or a cancelled request.
+  - **Privacy:** the same settings as the API, plus no cookies, query strings,
+    fragments, or user details (only an id) on an event.
+- **Source maps:** `client/vite.config.js` uses `@sentry/vite-plugin`, only when
+  `SENTRY_AUTH_TOKEN` is set. It builds hidden source maps, uploads them with the
+  release name, and deletes them from `dist/`, so the source is never served. Without
+  a token no maps are built. A failed upload is logged and does not fail the build.
+- **`render.yaml`:** `SENTRY_DSN` on the API, and `VITE_SENTRY_DSN`,
+  `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT` on the web app, all
+  `sync: false` and optional.
+- **Tests: 38 new** (the server went from 205 to 223, the web app from 401 to 421,
+  and there are still 6 end-to-end tests, 650 in all):
+  - Server: `monitoring.test.js` (9), `SENTRY_DSN` cases in `config.test.js` (3), four
+    in `errorHandler.test.js`, and two in `health.test.js`.
+  - Web app: `monitoring.test.js` (12), `ErrorBoundary.test.jsx` (2), and six in
+    `api.test.js` for what is and is not reported.
+- **README:** new "Error tracking" and "Setting up Sentry" parts in Observability,
+  the new settings in the environment tables, a troubleshooting row, and roadmap
+  phase 14.
+
+### Changed
+
+- **`errorHandler`, `healthController`, `server.js`:** call the wrapper at the points
+  above. Their responses and status codes are unchanged.
+- **`e2e/playwright.config.js`:** both test servers get an empty `SENTRY_DSN` and
+  `VITE_SENTRY_DSN`, so a DSN in the shell that runs the tests is never used.
+- **The "no error-tracking service" limitation** is replaced by what remains: no
+  metrics, tracing, or session replay, and errors before the Sentry chunk loads are
+  lost if it is blocked.
+
+### To turn it on
+
+No code change is needed. Create the two Sentry projects, set the variables listed in
+"Setting up Sentry" in the README on Render, and redeploy. Until then production is
+unchanged.
+
+### Notes
+
+- **Network failures are reported too.** A visitor who is simply offline produces the
+  same event as an API outage, so expect some noise. If it is too much, filter it in
+  Sentry or stop reporting the no-status case in `api.js`.
+- **Not tested against a real Sentry account yet:** the tests use a fake Sentry. The
+  first real check is the local smoke test and the production check in the README.
+
 ## 11-30-2026
 ### End-to-end tests are now a required check
 

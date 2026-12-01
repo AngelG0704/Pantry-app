@@ -69,6 +69,8 @@ export default defineConfig({
         RATE_LIMIT_LOGIN_MAX: '5000',
         RATE_LIMIT_REGISTER_MAX: '1000',
         LOG_LEVEL: 'silent',
+        // Error tracking stays off, even if the shell that runs the tests has a DSN.
+        SENTRY_DSN: '',
       },
     },
     {
@@ -78,7 +80,12 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 60_000,
       // A shell variable beats client/.env.development (http://localhost:3000).
-      env: { ...process.env, VITE_API_URL: `http://localhost:${API_PORT}` },
+      // The empty VITE_SENTRY_DSN keeps error tracking off in the browser.
+      env: {
+        ...process.env,
+        VITE_API_URL: `http://localhost:${API_PORT}`,
+        VITE_SENTRY_DSN: '',
+      },
     },
   ],
 });

@@ -1,6 +1,7 @@
 import { describe, it, before, after, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import pool from '../src/db/pool.js';
+import { monitoring } from '../src/monitoring.js';
 import { api, resetDatabase, closeDatabase } from './helpers.js';
 
 describe('health and failure handling', () => {
@@ -30,6 +31,29 @@ describe('health and failure handling', () => {
 
     assert.equal(res.status, 503);
     assert.deepEqual(res.body, { status: 'degraded', database: 'down' });
+  });
+
+  it('reports a database outage to error tracking, throttled', async () => {
+    mock.method(pool, 'query', async () => {
+      throw new Error('connection refused to 10.0.0.5:5432');
+    });
+    mock.method(monitoring, 'captureError', () => {});
+
+    await api.get('/api/health');
+
+    assert.equal(monitoring.captureError.mock.callCount(), 1);
+    const [err, , options] = monitoring.captureError.mock.calls[0].arguments;
+    assert.match(err.message, /database/i);
+    assert.equal(options.throttleKey, 'health-database');
+    assert.ok(options.throttleMs >= 60_000);
+  });
+
+  it('does not report a healthy check', async () => {
+    mock.method(monitoring, 'captureError', () => {});
+
+    await api.get('/api/health');
+
+    assert.equal(monitoring.captureError.mock.callCount(), 0);
   });
 
   it('turns a database failure on a normal route into a controlled 500', async () => {

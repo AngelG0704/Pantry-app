@@ -1,3 +1,5 @@
+import { monitoring } from './monitoring.js';
+
 const API_URL = import.meta.env.VITE_API_URL;
 
 let unauthorizedHandler = null;
@@ -38,9 +40,11 @@ async function request(path, { method = 'GET', body, signal, token } = {}) {
     if (err.name === 'AbortError') {
       throw err;
     }
-    throw new ApiError(
+    const failure = new ApiError(
       'Could not reach the server. Check your connection and try again.'
     );
+    monitoring.captureError(failure);
+    throw failure;
   }
 
   if (response.status === 204) {
@@ -53,10 +57,19 @@ async function request(path, { method = 'GET', body, signal, token } = {}) {
     if (response.status === 401 && token && unauthorizedHandler) {
       unauthorizedHandler();
     }
-    throw new ApiError(data?.error ?? 'Something went wrong.', {
+    const failure = new ApiError(data?.error ?? 'Something went wrong.', {
       status: response.status,
       details: data?.details,
     });
+
+    // Only server errors are worth tracking; 4xx answers are expected.
+    if (response.status >= 500) {
+      monitoring.captureError(failure, {
+        requestId: response.headers.get('X-Request-Id') ?? undefined,
+      });
+    }
+
+    throw failure;
   }
 
   return data;

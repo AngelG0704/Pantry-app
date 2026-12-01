@@ -1,6 +1,7 @@
-import { describe, it, mock } from 'node:test';
+import { describe, it, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { errorHandler } from '../src/middleware/errorHandler.js';
+import { monitoring } from '../src/monitoring.js';
 
 function fakeResponse({ headersSent = false } = {}) {
   return {
@@ -22,11 +23,58 @@ function fakeRequest() {
   return {
     method: 'GET',
     originalUrl: '/api/example',
-    log: { error: mock.fn() },
+    log: { error: mock.fn(), warn: mock.fn() },
   };
 }
 
 describe('errorHandler (unit)', () => {
+  afterEach(() => mock.restoreAll());
+
+  it('reports an unexpected error to error tracking, with the request', () => {
+    mock.method(monitoring, 'captureError', () => {});
+    const req = fakeRequest();
+    const res = fakeResponse();
+    const err = new Error('boom');
+
+    errorHandler(err, req, res, () => {});
+
+    assert.equal(monitoring.captureError.mock.callCount(), 1);
+    assert.equal(monitoring.captureError.mock.calls[0].arguments[0], err);
+    assert.equal(monitoring.captureError.mock.calls[0].arguments[1], req);
+  });
+
+  it('reports an error that carries a 5xx status', () => {
+    mock.method(monitoring, 'captureError', () => {});
+    const err = Object.assign(new Error('upstream exploded'), { status: 503 });
+
+    errorHandler(err, fakeRequest(), fakeResponse(), () => {});
+
+    assert.equal(monitoring.captureError.mock.callCount(), 1);
+  });
+
+  it('does not report a client error (status below 500)', () => {
+    mock.method(monitoring, 'captureError', () => {});
+    const err = Object.assign(new Error('Malformed JSON'), { status: 400 });
+
+    errorHandler(err, fakeRequest(), fakeResponse(), () => {});
+
+    assert.equal(monitoring.captureError.mock.callCount(), 0);
+  });
+
+  it('still answers the client if error tracking itself throws', () => {
+    mock.method(monitoring, 'captureError', () => {
+      throw new Error('sentry is down');
+    });
+    const req = fakeRequest();
+    const res = fakeResponse();
+
+    errorHandler(new Error('boom'), req, res, () => {});
+
+    assert.equal(res.statusCode, 500);
+    assert.deepEqual(res.body, { error: 'Something went wrong' });
+    assert.equal(req.log.warn.mock.callCount(), 1);
+  });
+
   it('hides the details of an unexpected error from the client but logs them', () => {
     const req = fakeRequest();
     const res = fakeResponse();
