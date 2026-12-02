@@ -1,7 +1,9 @@
 import { useAuth } from '../auth/useAuth.js';
+import { usePageTitle } from '../hooks/usePageTitle.js';
 
 function AccountPage() {
   const { user } = useAuth();
+  usePageTitle('Your account');
 
   return (
     <section>

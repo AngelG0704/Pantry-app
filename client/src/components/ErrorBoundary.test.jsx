@@ -36,7 +36,11 @@ describe('ErrorBoundary', () => {
       </ErrorBoundary>
     );
 
-    expect(screen.getByRole('heading', { name: /something went wrong/i })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toBeInTheDocument();
+    expect(document.title).toBe('Something went wrong · Pantry App');
+    expect(
+      screen.getByRole('heading', { level: 1, name: /something went wrong/i })
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /reload/i })).toHaveAttribute('href', '/');
     expect(screen.queryByText(/render exploded/)).not.toBeInTheDocument();
     expect(monitoring.captureError).toHaveBeenCalledTimes(1);

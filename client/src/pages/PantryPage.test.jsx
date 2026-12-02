@@ -65,7 +65,7 @@ const pantryNames = () =>
 async function removeViaRow(user, name) {
   await user.click(screen.getByRole('button', { name: `Edit ${name}` }));
   await user.click(screen.getByRole('button', { name: `Remove ${name} from pantry` }));
-  await user.click(screen.getByRole('button', { name: `Confirm removing ${name}` }));
+  await user.click(screen.getByRole('button', { name: `Confirm remove ${name}` }));
 }
 const box = (name) => screen.getByRole('checkbox', { name });
 
@@ -396,6 +396,31 @@ describe('PantryPage: expiry dates', () => {
     expect(
       within(screen.getByRole('list', { name: 'In your pantry' })).queryByText('egg')
     ).not.toBeInTheDocument();
+  });
+
+  // Removing the row removes the focused button, so focus has to be put somewhere.
+  it.each([
+    ['the next row', 0, 1],
+    ['the previous row, from the bottom,', 1, 0],
+  ])('moves focus to %s after removing', async (_where, removed, focused) => {
+    removeFromPantry.mockResolvedValue(null);
+    await renderReady({ pantry: [DATED_EGG, UNDATED_BUTTER] });
+    const user = userEvent.setup();
+    const names = pantryNames();
+
+    await removeViaRow(user, names[removed]);
+
+    expect(screen.getByRole('button', { name: `Edit ${names[focused]}` })).toHaveFocus();
+  });
+
+  it('moves focus to the list heading when the last item is removed', async () => {
+    removeFromPantry.mockResolvedValue(null);
+    await renderReady({ pantry: [DATED_EGG] });
+    const user = userEvent.setup();
+
+    await removeViaRow(user, 'egg');
+
+    expect(screen.getByRole('heading', { name: 'In your pantry' })).toHaveFocus();
   });
 
   it('shows no item list for an empty pantry', async () => {

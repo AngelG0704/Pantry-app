@@ -67,6 +67,30 @@ a:visited {
   color: var(--color-primary);
 }
 
+/* ===== Skip link and page focus ===== */
+/* Off screen until Tab reaches it. */
+.skip-link {
+  position: absolute;
+  left: var(--space-2);
+  top: var(--space-2);
+  z-index: 1;
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-surface);
+  border-radius: var(--radius-sm);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/* <main> takes focus after a page change or the skip link. It isn't a control,
+   so it gets no ring (every control keeps the one below). */
+main:focus,
+main:focus-visible {
+  outline: none;
+}
+
 /* ===== Site header (V2) ===== */
 .site-header {
   max-width: var(--content-width);
@@ -572,6 +596,7 @@ progress::-moz-progress-bar {
   text-align: center;
 }
 
+.not-found h1,
 .not-found h2 {
   margin: 0;
   font-size: var(--text-2xl);

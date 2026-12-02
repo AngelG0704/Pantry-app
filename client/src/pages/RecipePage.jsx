@@ -2,9 +2,11 @@ import { Link, useParams } from 'react-router';
 import { useRecipe } from '../hooks/useRecipe.js';
 import { useAuth } from '../auth/useAuth.js';
 import { usePantryNames } from '../hooks/usePantryNames.js';
+import { usePageTitle } from '../hooks/usePageTitle.js';
 
 function RecipeDetail({ id, selectedNames }) {
   const recipe = useRecipe(id);
+  usePageTitle(recipe.missing ? 'Recipe not found' : (recipe.data?.title ?? 'Recipe'));
 
   if (recipe.status === 'loading') {
     return <p className='status'>Loading recipe…</p>;

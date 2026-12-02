@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/useAuth.js';
 import { usePantry } from '../hooks/usePantry.js';
 import { useMyMatches } from '../hooks/useMyMatches.js';
+import { usePageTitle } from '../hooks/usePageTitle.js';
 import IngredientPicker from '../components/IngredientPicker.jsx';
 import MaxMissingSelect from '../components/MaxMissingSelect.jsx';
 import RecipeResults from '../components/RecipeResults.jsx';
@@ -17,6 +18,7 @@ const SCROLL_AFTER = 8;
 function PantryPage({ search }) {
   const { token } = useAuth();
   const { catalog } = search;
+  usePageTitle('My pantry');
 
   const pantry = usePantry(token);
   const [maxMissing, setMaxMissing] = useState('');
@@ -24,6 +26,22 @@ function PantryPage({ search }) {
   // Not remembered: every visit starts on the default.
   const [sortKey, setSortKey] = useState(DEFAULT_SORT);
   const matches = useMyMatches(token, pantry.version, maxMissing);
+  // Set by a removal: the id of the row to focus, or null for the list heading.
+  const [focusAfterRemove, setFocusAfterRemove] = useState(null);
+  const listHeadingRef = useRef(null);
+
+  // Runs after the removed row is gone. The heading is the fallback when no row is left.
+  useEffect(() => {
+    if (!focusAfterRemove) {
+      return;
+    }
+
+    const target =
+      focusAfterRemove.id === null
+        ? listHeadingRef.current
+        : document.getElementById(`toggle-${focusAfterRemove.id}`);
+    target?.focus();
+  }, [focusAfterRemove]);
 
   const inPantry = catalog.data.filter((ingredient) =>
     pantry.ids.includes(ingredient.id)
@@ -48,6 +66,14 @@ function PantryPage({ search }) {
     }))
     .filter((item) => expiryStatus(item.expiresOn, today) === 'soon')
     .map((item) => ({ name: item.name, daysLeft: daysUntil(item.expiresOn, today) }));
+
+  // The row takes the focused button with it, so pick its neighbour before it goes.
+  function removeItem(id) {
+    const index = sortedPantry.findIndex((item) => item.id === id);
+    const neighbour = sortedPantry[index + 1] ?? sortedPantry[index - 1];
+    setFocusAfterRemove({ id: neighbour?.id ?? null });
+    pantry.toggle(id);
+  }
 
   const loading = catalog.status === 'loading' || pantry.status === 'loading';
   const ready = catalog.status === 'success' && pantry.status === 'success';
@@ -82,7 +108,9 @@ function PantryPage({ search }) {
             <p role="alert">Could not update your pantry: {pantry.actionError}</p>
           )}
 
-          <h3>In your pantry</h3>
+          <h3 ref={listHeadingRef} tabIndex={-1}>
+            In your pantry
+          </h3>
           {inPantry.length === 0 ? (
             <p className="status">Your pantry is empty. Tick some ingredients below.</p>
           ) : (
@@ -109,7 +137,7 @@ function PantryPage({ search }) {
                   pendingIds={pantry.pendingIds}
                   onSave={pantry.setExpiry}
                   onSaveAmount={pantry.updateItem}
-                  onRemove={pantry.toggle}
+                  onRemove={removeItem}
                   scrollAfter={SCROLL_AFTER}
                 />
               )}

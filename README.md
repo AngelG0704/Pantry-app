@@ -14,7 +14,7 @@ how many ingredients you already have and listing exactly what's missing.
 
 **Status:** the full stack app (API, database, accounts, saved pantry with amounts and
 expiry dates, recipe matching, and a React web app) is complete, tested, hardened, and
-deployed at **v1.7.0**, with automated CI/CD and structured logging. See the
+deployed at **v1.9.0**, with automated CI/CD and structured logging. See the
 [Roadmap](#roadmap).
 
 Version history lives in [CHANGELOG.md](CHANGELOG.md).
@@ -24,7 +24,8 @@ Version history lives in [CHANGELOG.md](CHANGELOG.md).
 - **Full stack, deployed:** React and Vite on Render, an Express API on Render, PostgreSQL on Neon.
 - **Gated releases:** `main` is protected, every change goes through a pull request, and Render deploys only after CI passes.
 - **Versioned database migrations** with a ledger table and a runner, applied in production during the API build.
-- **650 automated tests:** 223 for the server, 421 for the web app, and 6 end-to-end tests in a real browser, all run in CI.
+- **672 automated tests:** 223 for the server, 437 for the web app, and 12 end-to-end tests in a real browser, all run in CI.
+- **Accessibility checked in CI:** every screen is audited with axe against WCAG 2.2 AA rules, in light and dark, and a violation fails the build.
 - **Hardened API:** password hashing with bcrypt, JWT sessions, security headers, a CORS allowlist, rate limiting, and schema-validated input.
 - **Error tracking (optional):** unexpected server and browser errors go to Sentry with the request id and no personal data; off until you set a DSN.
 - **Expiry-aware pantry:** amounts, expiry dates, "Expired" and "Soon" badges, sorting, and recipes labelled with the items to use soon.
@@ -41,7 +42,8 @@ Version history lives in [CHANGELOG.md](CHANGELOG.md).
 - **Matching from your saved pantry**, updating live as you add and remove ingredients
 - **A web app** (React) with an ingredient picker, ranked results, recipe details,
   and a pantry screen with amounts, expiry dates, "Expired" and "Soon" badges, sorting, search, and recipes labelled with the pantry items to use soon, in a warm theme with full light and dark modes
-- **A tested, hardened stack:** 223 server tests, 421 web app tests, and 6 end-to-end tests in a real browser, rate limiting, a CORS allowlist, security headers, and schema-validated input
+- **Keyboard and screen reader basics:** a skip link, a title for each page, focus that follows page changes and pantry removals, and an automated accessibility audit
+- **A tested, hardened stack:** 223 server tests, 437 web app tests, and 12 end-to-end tests in a real browser, rate limiting, a CORS allowlist, security headers, and schema-validated input
 - **Production-ready:** health checks, graceful shutdown, safety checks on
   production settings, structured logs with request ids, optional Sentry error tracking, and a CI pipeline that
   gates deployment
@@ -544,7 +546,7 @@ is where `have` comes from: ids in the URL, or the user's saved pantry.
 
 ## Testing
 
-The server has **223 automated tests** and runs against a separate database, so it never touches your development data. The web app has **421 tests** that run without a server or a network. Run them separately: `npm test` in `server/` and in `client/`. On top of both, **6 end-to-end tests** drive a real browser against the real web app, API, and a database of their own (see "End-to-end tests" below).
+The server has **223 automated tests** and runs against a separate database, so it never touches your development data. The web app has **437 tests** that run without a server or a network. Run them separately: `npm test` in `server/` and in `client/`. On top of both, **12 end-to-end tests** drive a real browser against the real web app, API, and a database of their own (see "End-to-end tests" below).
 
 ### One-time setup
 
@@ -629,11 +631,12 @@ Before each test the page is emptied and mocks are reset.
 | Area | Files (tests) | What it guards |
 |---|---|---|
 | API layer | `api.test.js` (28) | Request building, `ApiError`, network and abort handling, the unauthorized handler, partial-update bodies, and which failures are reported to error tracking (5xx and network, never 4xx or a cancel) |
+| Accessibility | `App.test.jsx` (10), `usePageTitle.test.js` (3) | The skip link (first Tab stop, moves focus to the content), focus moving after a page change but not on the first load, a title for each page |
 | Error tracking | `monitoring.test.js` (12), `ErrorBoundary.test.jsx` (2) | A no-op without a DSN, Sentry loaded only when one is set, early errors kept until it loads, a failed load harmless, personal data removed, the crash screen and its report |
 | Session | `AuthProvider.test.jsx` (11), `RequireAuth.test.jsx` (3), `tokenStorage.test.js` (5), `formErrors.test.js` (4) | Session states, login, register, logout, token storage that never throws, protected pages, form error mapping |
 | Auth pages | `LoginPage.test.jsx` (6), `RegisterPage.test.jsx` (11), `AccountPage.test.jsx` (2) | Redirects, per-field errors, the submitting state, the creation date |
 | Search | `HomePage.test.jsx` (18), `useSearchState.test.js` (9), `useRecipeMatches.test.js` (8), `useIngredients.test.js` (6) | Picking, the 50-ingredient limit, searching, aborted requests, error and retry |
-| Pantry | `PantryPage.test.jsx` (48), `PantryExpiryList.test.jsx` (46), `usePantry.test.js` (29), `useMyMatches.test.js` (11), `usePantryNames.test.js` (8) | Optimistic updates, rollback, the `404` rules, match refreshes, no names leaking between users, dates and amounts (numbers not strings, both fields kept), `addedAt` kept from every response, collapsing rows, two-step remove, scroll frames (8 rows tall, growing while one of them is open), search, "Expired" and "Soon" badges from the local day (with the clock fixed), each sort order, search and sort together, a just-ticked item counting as newest, the "Use soon" label (soon items only, from the whole pantry whatever the search shows, following the clock, updated when a date is saved) |
+| Pantry | `PantryPage.test.jsx` (51), `PantryExpiryList.test.jsx` (46), `usePantry.test.js` (29), `useMyMatches.test.js` (11), `usePantryNames.test.js` (8) | Optimistic updates, rollback, the `404` rules, match refreshes, no names leaking between users, dates and amounts (numbers not strings, both fields kept), `addedAt` kept from every response, collapsing rows, two-step remove and where focus goes afterwards, scroll frames (8 rows tall, growing while one of them is open), search, "Expired" and "Soon" badges from the local day (with the clock fixed), each sort order, search and sort together, a just-ticked item counting as newest, the "Use soon" label (soon items only, from the whole pantry whatever the search shows, following the clock, updated when a date is saved) |
 | Helpers | `dates.test.js` (32), `sort.test.js` (12), `units.test.js` (20), `search.test.js` (3), `useScrollFrame.test.js` (11) | Expiry dates show the same day in every time zone; whole days between two dates (month, year, leap day, daylight saving); expiry status at each boundary; today as the local calendar day; every sort order, undated items last, ties by name, the input never reordered; amounts and units; search matching; the scroll frame's measured height (gaps included, rounded up, measured again on a resize or a render, one observer at a time, none without `ResizeObserver`) |
 | Recipes | `RecipePage.test.jsx` (10), `useRecipe.test.js` (11), `RecipeResults.test.jsx` (25) | Display, marks, errors, retry, server ranking order, no injected markup, search by title or any ingredient, the "Use soon" label (day words, soonest first then A–Z, only on cards that use a soon item, never reordering the cards), a scroll frame 8 cards tall that follows the search and a card growing |
 | Shared components | `IngredientPicker.test.jsx` (9), `SelectedIngredients.test.jsx` (6), `FormField.test.jsx` (4), `MaxMissingSelect.test.jsx` (3), `PantrySortSelect.test.jsx` (3), `SiteHeader.test.jsx` (4), `NotFoundPage.test.jsx` (1) | Filtering, limits, accessible labels and errors, navigation |
@@ -692,6 +695,7 @@ used, and a run fails if something is already on 3100 or 5174.
 | `pantry-expiry.spec.js` | With the browser clock fixed to 2026-11-10 in New York: "Soon" for today and for the 3-day boundary, "Expired" for yesterday, and the "Use soon" label without the expired item |
 | `pantry-sort.spec.js` | "Expiry: soonest first" and "Expiry: latest first", undated items last in both |
 | `pantry-isolation.spec.js` | Two users in separate browser contexts never see each other's pantry, in either direction |
+| `a11y.spec.js` | No axe violations (WCAG 2.0 to 2.2, levels A and AA, plus best practices) in light and dark: the public pages, the signed-in pages including an open pantry row and the remove confirmation, and the error screen (6 tests) |
 
 **How they stay safe and readable:**
 
@@ -708,7 +712,7 @@ used, and a run fails if something is already on 3100 or 5174.
   `e2e/test-results/<test>/error-context.md` holds a snapshot of the page at that moment
   (it often shows *why*, such as an error message on screen). In CI, the HTML report is
   uploaded as an artifact, with a trace of the retry.
-- **Each test was seen failing** for a bug caused on purpose before it was trusted; the
+- **Each flow test was seen failing** for a bug caused on purpose before it was trusted; the
   1.7.0 entry in [CHANGELOG.md](CHANGELOG.md) records each break and what caught it.
 
 ### Manual testing
@@ -733,8 +737,8 @@ Three jobs run in parallel, each on a fresh Linux machine:
 | Job | What it does |
 |---|---|
 | **Server tests** | Starts PostgreSQL 16, installs from the lockfile, writes its own `.env.test` (throwaway values only), and runs all 223 tests |
-| **Client lint, test, and build** | Installs from the lockfile, runs oxlint, runs the 421 web app tests, and builds the production bundle |
-| **End-to-end tests** | Starts PostgreSQL 16 with a `pantry_e2e` database, installs the server, client, and e2e lockfiles and Chromium, and runs the 6 Playwright tests (which start the API and the web app themselves). A failing test is retried once; if it still fails, the HTML report (with a trace of the retry) is uploaded as an artifact for 7 days |
+| **Client lint, test, and build** | Installs from the lockfile, runs oxlint, runs the 437 web app tests, and builds the production bundle |
+| **End-to-end tests** | Starts PostgreSQL 16 with a `pantry_e2e` database, installs the server, client, and e2e lockfiles and Chromium, and runs the 12 Playwright tests (which start the API and the web app themselves). A failing test is retried once; if it still fails, the HTML report (with a trace of the retry) is uploaded as an artifact for 7 days |
 
 The workflow has read-only repository permissions, and a newer push cancels an
 older run of the same branch. `.github/dependabot.yml` opens weekly pull requests
@@ -986,9 +990,10 @@ it afterwards. Tests and end-to-end runs always keep error tracking off.
 | 12 | Expiry-aware pantry: badges, sorting, recipe search by any ingredient, "Use soon" labels, measured scroll frames (v1.6.0) | Done |
 | E | End-to-end tests: Playwright in Chromium for sign-in and the pantry flows, against the real web app, API, and database, run in CI (v1.7.0) | Done |
 | 14 | Error tracking: optional Sentry for the API and the web app, an error boundary, request ids on events, source maps (v1.8.0) | Done |
+| 15 | Accessibility: an axe audit in CI for every screen in light and dark, a skip link, page titles, focus after page changes and removals (v1.9.0) | Done |
 
 
-Ideas for what could come next: a staging environment, cookie-based sessions with refresh tokens, bulk pantry operations, unit conversion, and an accessibility audit.
+Ideas for what could come next: a staging environment, cookie-based sessions with refresh tokens, bulk pantry operations, and unit conversion.
 
 ## Decisions and lessons
 
@@ -1006,7 +1011,7 @@ Ideas for what could come next: a staging environment, cookie-based sessions wit
 
 - On the free hosting plans, the API and the database both sleep when idle, so the first request after a quiet period is slow.
 - No staging environment: a commit that passes CI deploys to production.
-- The web app has unit and integration tests for every screen, hook, and component, and 6 end-to-end tests run the real web app against the real API for sign-in and the main pantry flows (matching, expiry badges and "Use soon", sorting, and keeping users apart). The rest (the recipe page, the home page search, the account page, pantry amounts, removing items) is joined to the API only through each side's own tests, so a field renamed on one side there is caught only if both sides' tests pin the same name. The end-to-end tests run in Chromium only.
+- The web app has unit and integration tests for every screen, hook, and component, and end-to-end tests run the real web app against the real API for sign-in and the main pantry flows (matching, expiry badges and "Use soon", sorting, and keeping users apart); six more only audit accessibility. The rest (the recipe page, the home page search, the account page, pantry amounts, removing items) is joined to the API only through each side's own tests, so a field renamed on one side there is caught only if both sides' tests pin the same name. The end-to-end tests run in Chromium only.
 - Error tracking is optional and off until you set a Sentry DSN. There are no metrics or dashboards, and no performance tracing or session replay: monitoring is an uptime ping with email alerts, searchable logs on the hosting platform, and (when on) Sentry's issue list. Errors that happen in the first moments of a page load, before the Sentry chunk arrives, are kept (up to 20) and sent once it loads; if the chunk is blocked, they are lost. Network failures are reported too, so a visitor who is simply offline can add noise.
 - Migrations run during the API's build, and there are no down (undo) migrations: a mistake is fixed with a new migration. Backups of the hosted database are manual (`pg_dump`, see "Database migrations on deploy"), not scheduled.
 - The token is stored in `localStorage`, where any script on the page could read it. Tokens cannot be revoked before they expire, and there is no refresh token, password reset, or email verification.
@@ -1014,7 +1019,7 @@ Ideas for what could come next: a staging environment, cookie-based sessions wit
 - The home-page selection is lost on reload.
 - The pantry records presence, an optional expiry date, and an optional amount (quantity and unit), and has no bulk operations. Units come from a fixed list kept in three places (migration 003, the server schema, `client/src/units.js`) and aren't converted (2 cup and 500 ml are not compared). The chosen sort isn't remembered after a reload, and "today" (for the Expired and Soon badges and the "Use soon" label) is read when the page draws, so past midnight they catch up only on the next re-render. The "Use soon" label only labels: recipes keep the server's ranking, which knows nothing about expiry, and expired items are never suggested.
 - Ingredient names are matched exactly, with no synonyms.
-- Accessibility covers the basics (labels, roles, keyboard-operable controls, a visible focus ring, and text contrast checked against WCAG AA) but has not been audited.
+- Accessibility is checked automatically with axe, which finds only part of what can be wrong, and this is not a claim of WCAG conformance. No full manual or screen reader audit is recorded. Known gaps: loading, result counts, and pantry changes are not announced; typing in the recipe search can re-read the results; focus does not move to the first invalid field in a form; the scrolling lists have no keyboard focus or name of their own; and motion preferences are not handled.
 - No visual regression tests: the tests check behavior, not appearance, so a CSS change that breaks the layout still passes CI. The theme also relies on `light-dark()` and `:has(`, which need a current browser.
 - The site runs on the hosting platform's domain, not a custom one.
 
