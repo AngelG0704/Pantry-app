@@ -3,6 +3,58 @@
 All notable changes to this project will be further documented in this file, see README.md
 for a more broad information about this project.
 
+## 12-02-2026
+### Version 1.9.0: Accessibility
+
+The web app is now audited automatically with axe, in a real browser, in light and dark,
+and a violation fails the end-to-end job. This release fixes what the first audit found
+and adds the keyboard and screen reader basics that axe cannot check. No server, API, or
+database change.
+
+### What the first audit found
+
+Two problems, each in both themes. The public pages passed, and no colour contrast
+violation was reported.
+
+- **`label-content-name-mismatch` (WCAG 2.5.3):** the button reading "Confirm remove"
+  was named "Confirm removing egg", so voice control users could not say what they saw.
+  It is now "Confirm remove egg".
+- **`landmark-one-main` and `page-has-heading-one`:** the error screen replaces the
+  whole app and had neither. It now has `<main>` and an `<h1>`.
+
+### Added
+
+- **`e2e/tests/a11y.spec.js`** (with the helper `a11y.js`, using
+  `@axe-core/playwright`): the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`,
+  `wcag22aa`, and `best-practice`. It covers home (before and after a search), a recipe,
+  log in and register (with field errors), "not found", the pantry (empty, with badges,
+  a row open, the remove confirmation), the account page, and the error screen. Each
+  test checks several screens and reports every problem at once.
+- **Skip link:** "Skip to main content" is the first Tab stop on every page.
+- **A title per page** (`usePageTitle`), such as "My pantry · Pantry App"; a recipe
+  page uses the recipe's name.
+- **Focus after a page change** (`useRouteFocus`) moves to `<main>`. The first load is
+  left alone.
+- **Focus after removing a pantry item** moves to the next row's Edit button, otherwise
+  the previous one, and to the "In your pantry" heading when none is left.
+- **Tests: 22 new** (the web app went from 421 to 437, the end-to-end tests from 6 to
+  12, and the server stays at 223, 672 in all): `App.test.jsx` (10),
+  `usePageTitle.test.js` (3), three in `PantryPage.test.jsx`, and the six audits.
+
+### Notes
+
+- **Contrast axe could not decide:** with the pantry filled in, it left three list rows
+  undecided in each theme ("partially obscured by another element"). The text colours on
+  the surface, hover, and ticked backgrounds calculate to at least 9.5:1. The expiry
+  badges and form errors had nothing undecided. No colour was changed.
+- **Focus goes to `<main>`, not the page heading,** because some headings appear only
+  after data loads. Some screen readers may read a lot of the page after a change.
+- **No manual keyboard, screen reader, zoom, or high-contrast results are recorded for
+  this version.**
+- **Not covered yet:** announcements for loading, result counts, and pantry changes;
+  the recipe results live region; focus on the first invalid field; keyboard access to
+  the scrolling lists; and reduced motion. See "Known limitations" in the README.
+
 ## 12-01-2026
 ### Version 1.8.0: Error tracking
 

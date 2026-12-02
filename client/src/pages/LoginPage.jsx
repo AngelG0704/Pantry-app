@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation } from 'react-router';
 import { useAuth } from '../auth/useAuth.js';
 import { toFormErrors } from '../auth/formErrors.js';
 import FormField from '../components/FormField.jsx';
+import { usePageTitle } from '../hooks/usePageTitle.js';
 
 const NO_ERRORS = { fields: {}, general: '' };
 
@@ -15,6 +16,8 @@ function LoginPage() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState(NO_ERRORS);
   const [submitting, setSubmitting] = useState(false);
+
+  usePageTitle('Log in');
 
   if (status === 'authenticated') {
     return <Navigate to={destination} replace />;

@@ -401,7 +401,7 @@ describe('PantryExpiryList: removing', () => {
     await user.click(removeButton('egg'));
 
     expect(onRemove).not.toHaveBeenCalled();
-    const confirm = screen.getByRole('button', { name: 'Confirm removing egg' });
+    const confirm = screen.getByRole('button', { name: 'Confirm remove egg' });
     expect(confirm).toHaveTextContent('Confirm remove');
     expect(confirm).toHaveFocus();
 

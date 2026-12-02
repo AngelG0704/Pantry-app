@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { Route, Routes } from 'react-router';
+import { useRouteFocus } from './hooks/useRouteFocus.js';
 import { useSearchState } from './hooks/useSearchState.js';
 import SiteHeader from './components/SiteHeader.jsx';
 import RequireAuth from './components/RequireAuth.jsx';
@@ -12,13 +14,24 @@ import NotFoundPage from './pages/NotFoundPage.jsx';
 
 function App() {
   const search = useSearchState();
+  const mainRef = useRef(null);
+  useRouteFocus(mainRef);
+
+  // Focuses <main> itself: following the #main link would add a history entry and
+  // drop the router's state (where to go back to after logging in).
+  function skipToContent(event) {
+    event.preventDefault();
+    mainRef.current.focus();
+  }
 
   return (
     <>
-      <title>Pantry App</title>
+      <a className="skip-link" href="#main" onClick={skipToContent}>
+        Skip to main content
+      </a>
       <SiteHeader />
 
-      <main>
+      <main id="main" ref={mainRef} tabIndex={-1}>
         <Routes>
           <Route path="/" element={<HomePage search={search} />} />
           <Route path="/recipes/:id" element={<RecipePage search={search} />} />

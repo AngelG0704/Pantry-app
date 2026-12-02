@@ -144,7 +144,7 @@ function RemoveControl({ item, pending, onRemove }) {
         type="button"
         className={confirming ? 'expiry-remove expiry-remove-confirm' : 'expiry-remove'}
         disabled={pending}
-        aria-label={confirming ? `Confirm removing ${item.name}` : `Remove ${item.name} from pantry`}
+        aria-label={confirming ? `Confirm remove ${item.name}` : `Remove ${item.name} from pantry`}
         onClick={() => (confirming ? onRemove(item.id) : setConfirming(true))}
       >
         {confirming ? 'Confirm remove' : 'Remove'}
@@ -196,6 +196,7 @@ function DetailsRow({ item, savedDate, saved, today, pending, onSave, onSaveAmou
         <span>{dateText}</span>
       </span>
       <button
+        id={`toggle-${item.id}`}
         type="button"
         className="expiry-toggle"
         aria-expanded={open}

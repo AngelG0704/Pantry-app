@@ -2,6 +2,7 @@ import IngredientPicker from '../components/IngredientPicker.jsx';
 import SelectedIngredients from '../components/SelectedIngredients.jsx';
 import RecipeResults from '../components/RecipeResults.jsx';
 import MaxMissingSelect from '../components/MaxMissingSelect.jsx'
+import { usePageTitle } from '../hooks/usePageTitle.js';
 
 const MAX_SELECTED = 50;
 
@@ -18,6 +19,8 @@ function HomePage({ search }) {
     clear,
     submit,
   } = search;
+
+  usePageTitle('Find recipes');
 
   function handleSubmit(event) {
     event.preventDefault();
