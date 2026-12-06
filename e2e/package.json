@@ -5,7 +5,7 @@
   "description": "End-to-end tests: a real browser against the real client, API and database",
   "type": "module",
   "engines": {
-    "node": ">=20.10"
+    "node": ">=20.12"
   },
   "scripts": {
     "test": "playwright test"

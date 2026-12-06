@@ -1,4 +1,13 @@
+import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
+
+// A convenience for your own machine: put E2E_DATABASE_URL=... in e2e/.env (see
+// .env.example) so you don't have to set it in every new terminal. A variable that is
+// already set, such as the one CI provides, is never overwritten by the file.
+const envFile = new URL('./.env', import.meta.url);
+if (existsSync(envFile)) {
+  process.loadEnvFile(envFile);
+}
 
 // Not 3000/5173, so a dev server you left running is never mistaken for the test servers.
 const API_PORT = 3100;
