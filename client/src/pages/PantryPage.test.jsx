@@ -773,3 +773,124 @@ describe('PantryPage: sorting', () => {
     expect(screen.getByRole('button', { name: 'Close butter' })).toBeInTheDocument();
   });
 });
+
+describe('PantryPage: announcements', () => {
+  const DATED_EGG = { ...EGG, expiresOn: '2026-11-10' };
+  const UNDATED_BUTTER = { ...BUTTER, expiresOn: null };
+
+  // The words sit in a live region, so a screen reader says them without moving focus.
+  const announced = (text) => screen.getByText(text).closest('[role="status"]');
+  const notAnnounced = (text) => expect(screen.queryByText(text)).not.toBeInTheDocument();
+
+  it('announces an ingredient added from the picker', async () => {
+    addToPantry.mockResolvedValue({ id: 2, name: 'butter' });
+    await renderReady();
+    const user = userEvent.setup();
+
+    await user.click(box('butter'));
+
+    expect(await screen.findByText('Added butter to your pantry')).toBeInTheDocument();
+    expect(announced('Added butter to your pantry')).not.toBeNull();
+  });
+
+  it('announces an ingredient unticked in the picker', async () => {
+    removeFromPantry.mockResolvedValue(null);
+    await renderReady({ pantry: [EGG, BUTTER] });
+    const user = userEvent.setup();
+
+    await user.click(box('egg'));
+
+    expect(await screen.findByText('Removed egg from your pantry')).toBeInTheDocument();
+  });
+
+  it('announces an ingredient removed from its row', async () => {
+    removeFromPantry.mockResolvedValue(null);
+    await renderReady({ pantry: [EGG, BUTTER] });
+    const user = userEvent.setup();
+
+    await removeViaRow(user, 'egg');
+
+    expect(await screen.findByText('Removed egg from your pantry')).toBeInTheDocument();
+    expect(announced('Removed egg from your pantry')).not.toBeNull();
+  });
+
+  it('does not announce a change that failed, only the alert', async () => {
+    addToPantry.mockRejectedValue(apiError('Unknown ingredient', 400));
+    await renderReady();
+    const user = userEvent.setup();
+
+    await user.click(box('butter'));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    notAnnounced('Added butter to your pantry');
+  });
+
+  it('announces a saved date and a cleared date', async () => {
+    setPantryExpiry
+      .mockResolvedValueOnce({ id: 2, name: 'butter', expiresOn: '2026-12-01' })
+      .mockResolvedValueOnce({ id: 2, name: 'butter', expiresOn: null });
+    await renderReady({ pantry: [DATED_EGG, UNDATED_BUTTER] });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Edit butter' }));
+    await user.type(screen.getByLabelText('Expiry date for butter'), '2026-12-01');
+    await user.click(screen.getByRole('button', { name: 'Save expiry date for butter' }));
+    expect(await screen.findByText('Saved the expiry date for butter')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear expiry date for butter' }));
+    expect(await screen.findByText('Cleared the expiry date for butter')).toBeInTheDocument();
+  });
+
+  it('announces a saved amount and a cleared amount', async () => {
+    updatePantryItem
+      .mockResolvedValueOnce({ id: 2, name: 'butter', quantity: 1.5, unit: 'cup', expiresOn: null })
+      .mockResolvedValueOnce({ id: 2, name: 'butter', quantity: null, unit: null, expiresOn: null });
+    await renderReady({ pantry: [DATED_EGG, UNDATED_BUTTER] });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Edit butter' }));
+    await user.type(screen.getByLabelText('Quantity for butter'), '1.5');
+    await user.selectOptions(screen.getByLabelText('Unit for butter'), 'cup');
+    await user.click(screen.getByRole('button', { name: 'Save amount for butter' }));
+    expect(await screen.findByText('Saved the amount for butter')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear amount for butter' }));
+    expect(await screen.findByText('Cleared the amount for butter')).toBeInTheDocument();
+  });
+
+  it('does not announce a save that failed', async () => {
+    setPantryExpiry.mockRejectedValue(apiError('Ingredient not in pantry', 404));
+    await renderReady({ pantry: [DATED_EGG] });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Edit egg' }));
+    await user.clear(screen.getByLabelText('Expiry date for egg'));
+    await user.type(screen.getByLabelText('Expiry date for egg'), '2026-12-01');
+    await user.click(screen.getByRole('button', { name: 'Save expiry date for egg' }));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    notAnnounced('Saved the expiry date for egg');
+  });
+
+  it('announces the same words again when the same thing happens twice', async () => {
+    setPantryExpiry.mockResolvedValue({ id: 1, name: 'egg', expiresOn: '2026-12-01' });
+    await renderReady({ pantry: [DATED_EGG] });
+    const user = userEvent.setup();
+    const date = () => screen.getByLabelText('Expiry date for egg');
+    const save = () => screen.getByRole('button', { name: 'Save expiry date for egg' });
+
+    await user.click(screen.getByRole('button', { name: 'Edit egg' }));
+    await user.clear(date());
+    await user.type(date(), '2026-12-01');
+    await user.click(save());
+    const first = await screen.findByText('Saved the expiry date for egg');
+
+    await user.clear(date());
+    await user.type(date(), '2026-12-02');
+    await user.click(save());
+
+    await waitFor(() =>
+      expect(screen.getByText('Saved the expiry date for egg')).not.toBe(first)
+    );
+  });
+});

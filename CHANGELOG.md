@@ -3,6 +3,71 @@
 All notable changes to this project will be further documented in this file, see README.md
 for a more broad information about this project.
 
+## 12-06-2026
+### Version 1.10.0: Accessibility, part 2
+
+The rest of the accessibility work that axe cannot check: what a screen reader says
+when the page changes without a reload, and where focus goes after a form fails. No
+server, API, or database change, and nothing looks different on screen.
+
+### Added
+
+- **Spoken search results.** The recipe results section used to be one big live region
+  (`aria-live`), so typing in the search box could read the whole list again. It now has
+  a status region that stays on the page and says only the state: "Finding recipes…",
+  then "N recipes shown", then the new count as the search box narrows the list. Typing
+  that changes nothing says nothing. "No recipes match those ingredients yet" is said
+  the same way.
+- **Spoken picker.** The ingredient picker's status region says the limit message, the
+  "No ingredients match" message, and (once you type) "N ingredients shown". The visible
+  text is the announcement itself, so nothing is read twice.
+- **Spoken pantry changes** (`Announcer`, `useAnnouncement`): "Added egg to your
+  pantry", "Removed egg from your pantry", "Saved the expiry date for egg", "Cleared the
+  amount for egg", and the like. They are said only after the server agrees; a failure is
+  said by the red alert alone. Saying the same words twice is announced twice (each
+  message is a new element). `usePantry.toggle` now returns whether the change stuck.
+- **Focus on the first field with a problem** after a failed log in or register
+  (`useFocusFirstInvalid`). The message is read as the field's description. A problem
+  with no field, such as a wrong password, stays an alert and leaves focus alone.
+- **Named lists:** the ingredient list is "Ingredients" and the results list is
+  "Recipes", so a screen reader says what each list holds.
+- **`.sr-only`:** text that is read out but not drawn.
+- **Tests: 38 new** (the web app went from 437 to 475, the server stays at 223 and the
+  end-to-end tests at 12, 710 in all): `RecipeResults` (10), `IngredientPicker` (7),
+  `PantryPage` (8), `usePantry` (4), `Announcer` (3), and three each for the log in and
+  register pages. Three of them (a failed change or save is not announced) passed
+  before the code existed, because they guard against a mistake rather than a missing
+  feature.
+
+### Changed
+
+- **`e2e/.env` is read if it exists** (`playwright.config.js`, using Node's
+  `process.loadEnvFile`), so `E2E_DATABASE_URL` no longer has to be set in every new
+  terminal. `e2e/.env.example` shows the format, and `e2e/.gitignore` now ignores
+  `.env`. A variable that is already set (CI's, or one typed in the terminal) is never
+  overwritten, and the check that the database is named `pantry_e2e` still applies to
+  whatever the file holds. `e2e/package.json` now asks for Node 20.12 or newer, the first
+  release with `loadEnvFile` in the 20 line (CI uses 24).
+
+### Decided not to change
+
+- **No keyboard stop on the scrolling lists.** The lists hold checkboxes, buttons, or
+  links, so a keyboard user already reaches and scrolls them, and axe's
+  `scrollable-region-focusable` rule passed. An extra stop would only add a Tab press.
+- **No reduced-motion rule.** The stylesheet has no animation, transition, or smooth
+  scrolling, and the one `scrollIntoView` call uses the default instant behaviour.
+- **No focus handling on the expiry and amount forms.** Their Save buttons stay disabled
+  until the input is valid, so they have no invalid state to focus.
+
+### Notes
+
+- **Not tested with a screen reader.** The tests prove what the page puts in its status
+  regions; whether NVDA says "2 recipes shown" after a search is for the manual pass.
+  If a list of results is read more than you want, the count is the only thing meant to
+  be spoken.
+- **Still open:** the manual keyboard, screen reader, zoom, and high-contrast checks
+  from 1.9.0.
+
 ## 12-02-2026
 ### Version 1.9.0: Accessibility
 

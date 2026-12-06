@@ -78,17 +78,28 @@ function RecipeResults({
       : [];
 
   return (
-    <section aria-labelledby="results-heading" aria-live="polite">
+    <section aria-labelledby="results-heading">
       <h2 id="results-heading">Recipes you can make</h2>
 
-      {status === 'loading' && <p className="status">Finding recipes…</p>}
+      {/* Always on the page, so a screen reader announces what appears in it. Only the
+          count is hidden text: it changes when the list does, never while typing changes
+          nothing, so the cards themselves are not read out again. */}
+      <div role="status">
+        {status === 'loading' && <p className="status">Finding recipes…</p>}
+
+        {status === 'success' && data.length === 0 && (
+          <p className="status">No recipes match those ingredients yet. Try adding more.</p>
+        )}
+
+        {status === 'success' && data.length > 0 && (
+          <span className="sr-only">
+            {visible.length} {visible.length === 1 ? 'recipe' : 'recipes'} shown
+          </span>
+        )}
+      </div>
 
       {status === 'error' && (
         <p role="alert">Could not find recipes: {error}</p>
-      )}
-
-      {status === 'success' && data.length === 0 && (
-        <p className="status">No recipes match those ingredients yet. Try adding more.</p>
       )}
 
       {status === 'success' && data.length > 0 && (
@@ -111,6 +122,7 @@ function RecipeResults({
           ) : (
             <ul
               ref={listRef}
+              aria-label="Recipes"
               className={visible.length > scrollAfter ? 'results scroll-frame' : 'results'}
               style={frameHeight === null ? undefined : { '--frame-height': `${frameHeight}px` }}
             >

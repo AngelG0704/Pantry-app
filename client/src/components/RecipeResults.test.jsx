@@ -341,3 +341,92 @@ describe('RecipeResults: measured frame', () => {
     expect(frameHeight()).toBe('');
   });
 });
+
+// Screen readers only announce what changes inside a live region that was already on the
+// page, so the region stays put and only its words change.
+describe('RecipeResults: announcements', () => {
+  const status = () => screen.getByRole('status');
+
+  it('no longer makes the whole section live, so the list is not read again', () => {
+    renderResults({ data: [COMPLETE] });
+
+    expect(screen.getByRole('region', { name: 'Recipes you can make' })).not.toHaveAttribute(
+      'aria-live'
+    );
+  });
+
+  it('announces the search in progress', () => {
+    renderResults({ status: 'loading' });
+
+    expect(status()).toHaveTextContent('Finding recipes…');
+  });
+
+  it('announces how many recipes came back', () => {
+    renderResults({ data: [COMPLETE, PARTIAL] });
+
+    expect(status()).toHaveTextContent('2 recipes shown');
+  });
+
+  it('says "1 recipe" in the singular', () => {
+    renderResults({ data: [COMPLETE] });
+
+    expect(status()).toHaveTextContent('1 recipe shown');
+  });
+
+  it('announces when nothing matches the ingredients', () => {
+    renderResults({ data: [] });
+
+    expect(status()).toHaveTextContent('No recipes match those ingredients yet.');
+  });
+
+  it('announces the new count when the search box narrows the list', async () => {
+    const user = userEvent.setup();
+    renderResults({ data: [COMPLETE, PARTIAL, NO_PREP], searchable: true });
+
+    await user.type(screen.getByLabelText('Search recipes'), 'cheese');
+
+    expect(status()).toHaveTextContent('1 recipe shown');
+  });
+
+  it('says 0 when the search box matches nothing', async () => {
+    const user = userEvent.setup();
+    renderResults({ data: [COMPLETE], searchable: true });
+
+    await user.type(screen.getByLabelText('Search recipes'), 'zzz');
+
+    expect(status()).toHaveTextContent('0 recipes shown');
+  });
+
+  it('does not announce again while typing changes nothing', async () => {
+    const user = userEvent.setup();
+    renderResults({ data: [COMPLETE, PARTIAL], searchable: true });
+    const before = status().innerHTML;
+
+    await user.type(screen.getByLabelText('Search recipes'), 'eg');
+
+    expect(status().innerHTML).toBe(before);
+    expect(status()).toHaveTextContent('2 recipes shown');
+  });
+
+  it('keeps the same status region from the loading message to the count', () => {
+    const { rerender } = renderResults({ status: 'loading' });
+    const region = status();
+
+    rerender(
+      <MemoryRouter>
+        <RecipeResults status="success" data={[COMPLETE]} error="" />
+      </MemoryRouter>
+    );
+
+    expect(status()).toBe(region);
+    expect(region).toHaveTextContent('1 recipe shown');
+  });
+});
+
+describe('RecipeResults: the list', () => {
+  it('names its list, so a screen reader says what the list holds', () => {
+    renderResults({ data: [COMPLETE, PARTIAL] });
+
+    expect(screen.getByRole('list', { name: 'Recipes' })).toBeInTheDocument();
+  });
+});

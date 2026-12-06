@@ -169,3 +169,49 @@ describe('RegisterPage: the form', () => {
     expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
   });
 });
+
+describe('RegisterPage: focus after a failed submit', () => {
+  it('moves focus to the first field with a problem', async () => {
+    const register = vi.fn().mockRejectedValue(
+      serverError('email is required', {
+        details: [
+          { field: 'email', message: 'email is required' },
+          { field: 'password', message: 'password is required' },
+        ],
+      })
+    );
+    const user = userEvent.setup();
+    renderRegister({ auth: { register } });
+
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    await screen.findByText('password is required');
+    expect(screen.getByLabelText(/^Email/)).toHaveFocus();
+  });
+
+  it('skips a field that is fine', async () => {
+    const register = vi.fn().mockRejectedValue(
+      serverError('password is required', {
+        details: [{ field: 'password', message: 'password is required' }],
+      })
+    );
+    const user = userEvent.setup();
+    renderRegister({ auth: { register } });
+
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    await screen.findByText('password is required');
+    expect(screen.getByLabelText(/^Password/)).toHaveFocus();
+  });
+
+  it('leaves focus on the button for a general error, which is an alert', async () => {
+    const register = vi.fn().mockRejectedValue(serverError('Something broke', { status: 500 }));
+    const user = userEvent.setup();
+    renderRegister({ auth: { register } });
+
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something broke');
+    expect(screen.getByRole('button', { name: 'Create account' })).toHaveFocus();
+  });
+});

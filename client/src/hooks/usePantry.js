@@ -61,9 +61,11 @@ export function usePantry(token) {
     });
   }
 
+  // Resolves to true when the change stuck (or was already true), false when it was
+  // rolled back or ignored because a request for this item was already running.
   async function toggle(id) {
     if (pendingIds.includes(id)) {
-      return;
+      return false;
     }
 
     const wasInPantry = ids.includes(id);
@@ -83,11 +85,13 @@ export function usePantry(token) {
         const item = await addToPantry(token, id);
         setDetails((current) => ({ ...current, [id]: pickDetails(item) }));
       }      setVersion((current) => current + 1);
+      return true;
     } catch (err) {
       if (wasInPantry && err.status === 404) {
         // Already gone on the server, which is what we wanted.
         forgetDetails(id);
         setVersion((current) => current + 1);
+        return true;
       } else {
         setIds((current) =>
           wasInPantry
@@ -95,6 +99,7 @@ export function usePantry(token) {
             : current.filter((existing) => existing !== id)
         );
         setActionError(err.message);
+        return false;
       }
     } finally {
       setPendingIds((current) => current.filter((existing) => existing !== id));

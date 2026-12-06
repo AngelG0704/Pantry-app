@@ -108,3 +108,65 @@ describe('IngredientPicker', () => {
     expect(screen.queryByText(/You can select up to/)).not.toBeInTheDocument();
   });
 });
+
+describe('IngredientPicker: announcements', () => {
+  const status = () => screen.getByRole('status');
+
+  it('has a quiet status region before anything is typed', () => {
+    renderPicker();
+
+    expect(status()).toBeEmptyDOMElement();
+  });
+
+  it('announces how many ingredients match what was typed', async () => {
+    const user = userEvent.setup();
+    renderPicker();
+
+    await user.type(search(), 'b');
+
+    expect(status()).toHaveTextContent('2 ingredients shown');
+  });
+
+  it('says "1 ingredient" in the singular', async () => {
+    const user = userEvent.setup();
+    renderPicker();
+
+    await user.type(search(), 'egg');
+
+    expect(status()).toHaveTextContent('1 ingredient shown');
+  });
+
+  it('announces the no-match message', async () => {
+    const user = userEvent.setup();
+    renderPicker();
+
+    await user.type(search(), 'zzz');
+
+    expect(status()).toHaveTextContent('No ingredients match “zzz”.');
+    expect(status()).not.toHaveTextContent('shown');
+  });
+
+  it('announces the limit message', () => {
+    renderPicker({ selectedIds: [1, 2], maxSelected: 2 });
+
+    expect(status()).toHaveTextContent('You can select up to 2 ingredients.');
+  });
+
+  it('empties the region again when the search is cleared', async () => {
+    const user = userEvent.setup();
+    renderPicker();
+
+    await user.type(search(), 'b');
+    await user.clear(search());
+
+    expect(status()).toBeEmptyDOMElement();
+  });
+});
+
+describe('IngredientPicker: the list', () => {
+  it('names its list, so a screen reader says what the list holds', () => {
+    renderPicker();
+
+    expect(screen.getByRole('list', { name: 'Ingredients' })).toBeInTheDocument();
+  });
+});
