@@ -583,3 +583,52 @@ describe('usePantry: addedAt from adding', () => {
     expect(result.current.details).not.toHaveProperty('1');
   });
 });
+
+describe('usePantry: what toggle reports', () => {
+  async function toggleOutcome(result, id) {
+    let outcome;
+    await act(async () => {
+      outcome = await result.current.toggle(id);
+    });
+    return outcome;
+  }
+
+  it('reports true when an add or a removal went through', async () => {
+    addToPantry.mockResolvedValue({ ...BUTTER });
+    removeFromPantry.mockResolvedValue(null);
+    const { result } = await renderLoaded([EGG]);
+
+    expect(await toggleOutcome(result, 2)).toBe(true);
+    expect(await toggleOutcome(result, 1)).toBe(true);
+  });
+
+  it('reports true when the item was already gone (404 on removal)', async () => {
+    removeFromPantry.mockRejectedValue(apiError('Ingredient not in pantry', 404));
+    const { result } = await renderLoaded([EGG]);
+
+    expect(await toggleOutcome(result, 1)).toBe(true);
+  });
+
+  it('reports false when the change was rolled back', async () => {
+    addToPantry.mockRejectedValue(apiError('Unknown ingredient', 400));
+    removeFromPantry.mockRejectedValue(apiError('Something went wrong', 500));
+    const { result } = await renderLoaded([EGG]);
+
+    expect(await toggleOutcome(result, 2)).toBe(false);
+    expect(await toggleOutcome(result, 1)).toBe(false);
+  });
+
+  it('reports false for a toggle ignored because one is already pending', async () => {
+    const request = deferred();
+    addToPantry.mockReturnValue(request.promise);
+    const { result } = await renderLoaded([]);
+    const first = await startToggle(result, 1);
+
+    expect(await toggleOutcome(result, 1)).toBe(false);
+
+    request.resolve({ ...EGG });
+    await act(async () => {
+      await first.finished;
+    });
+  });
+});

@@ -97,3 +97,49 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('button', { name: 'Logging in…' })).toBeDisabled();
   });
 });
+
+describe('LoginPage: focus after a failed submit', () => {
+  it('moves focus to the first field with a problem', async () => {
+    const login = vi.fn().mockRejectedValue(
+      serverError('email is required', {
+        details: [
+          { field: 'email', message: 'email is required' },
+          { field: 'password', message: 'password is required' },
+        ],
+      })
+    );
+    const user = userEvent.setup();
+    renderLogin({ auth: { login } });
+
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+
+    await screen.findByText('password is required');
+    expect(screen.getByLabelText(/^Email/)).toHaveFocus();
+  });
+
+  it('skips a field that is fine', async () => {
+    const login = vi.fn().mockRejectedValue(
+      serverError('password is required', {
+        details: [{ field: 'password', message: 'password is required' }],
+      })
+    );
+    const user = userEvent.setup();
+    renderLogin({ auth: { login } });
+
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+
+    await screen.findByText('password is required');
+    expect(screen.getByLabelText(/^Password/)).toHaveFocus();
+  });
+
+  it('leaves focus on the button for a general error, which is an alert', async () => {
+    const login = vi.fn().mockRejectedValue(serverError('Something broke', { status: 500 }));
+    const user = userEvent.setup();
+    renderLogin({ auth: { login } });
+
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something broke');
+    expect(screen.getByRole('button', { name: 'Log in' })).toHaveFocus();
+  });
+});

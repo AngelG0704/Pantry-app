@@ -29,12 +29,21 @@ function IngredientPicker({
         placeholder="e.g. egg"
       />
 
-      {atLimit && <p>You can select up to {maxSelected} ingredients.</p>}
+      {/* Always on the page, so a screen reader announces what appears in it. */}
+      <div role="status">
+        {atLimit && <p>You can select up to {maxSelected} ingredients.</p>}
 
-      {visible.length === 0 ? (
-        <p>No ingredients match &ldquo;{query}&rdquo;.</p>
-      ) : (
-        <ul className="ingredient-list">
+        {visible.length === 0 && <p>No ingredients match &ldquo;{query}&rdquo;.</p>}
+
+        {needle !== '' && visible.length > 0 && (
+          <span className="sr-only">
+            {visible.length} {visible.length === 1 ? 'ingredient' : 'ingredients'} shown
+          </span>
+        )}
+      </div>
+
+      {visible.length > 0 && (
+        <ul className="ingredient-list" aria-label="Ingredients">
           {visible.map((ingredient) => {
             const selected = selectedIds.includes(ingredient.id);
             const pending = pendingIds.includes(ingredient.id);

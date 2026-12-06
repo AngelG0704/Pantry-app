@@ -8,6 +8,8 @@ import MaxMissingSelect from '../components/MaxMissingSelect.jsx';
 import RecipeResults from '../components/RecipeResults.jsx';
 import PantryExpiryList from '../components/PantryExpiryList.jsx';
 import PantrySortSelect from '../components/PantrySortSelect.jsx';
+import Announcer from '../components/Announcer.jsx';
+import { useAnnouncement } from '../hooks/useAnnouncement.js';
 import { matchesQuery } from '../search.js';
 import { daysUntil, expiryStatus, todayLocal } from '../dates.js';
 import { DEFAULT_SORT, sortPantry } from '../sort.js';
@@ -29,6 +31,7 @@ function PantryPage({ search }) {
   // Set by a removal: the id of the row to focus, or null for the list heading.
   const [focusAfterRemove, setFocusAfterRemove] = useState(null);
   const listHeadingRef = useRef(null);
+  const [announcement, announce] = useAnnouncement();
 
   // Runs after the removed row is gone. The heading is the fallback when no row is left.
   useEffect(() => {
@@ -72,7 +75,43 @@ function PantryPage({ search }) {
     const index = sortedPantry.findIndex((item) => item.id === id);
     const neighbour = sortedPantry[index + 1] ?? sortedPantry[index - 1];
     setFocusAfterRemove({ id: neighbour?.id ?? null });
-    pantry.toggle(id);
+    changePantry(id);
+  }
+
+  // Ticking or unticking: say what happened once the server agrees. A failure is
+  // announced by its own alert instead.
+  async function changePantry(id) {
+    const name = nameOf(id);
+    const adding = !pantry.ids.includes(id);
+    if (await pantry.toggle(id)) {
+      announce(adding ? `Added ${name} to your pantry` : `Removed ${name} from your pantry`);
+    }
+  }
+
+  const nameOf = (id) => catalog.data.find((ingredient) => ingredient.id === id)?.name ?? 'item';
+
+  async function saveExpiry(id, expiresOn) {
+    const saved = await pantry.setExpiry(id, expiresOn);
+    if (saved) {
+      announce(
+        expiresOn === null
+          ? `Cleared the expiry date for ${nameOf(id)}`
+          : `Saved the expiry date for ${nameOf(id)}`
+      );
+    }
+    return saved;
+  }
+
+  async function saveAmount(id, changes) {
+    const saved = await pantry.updateItem(id, changes);
+    if (saved) {
+      announce(
+        changes.quantity === null
+          ? `Cleared the amount for ${nameOf(id)}`
+          : `Saved the amount for ${nameOf(id)}`
+      );
+    }
+    return saved;
   }
 
   const loading = catalog.status === 'loading' || pantry.status === 'loading';
@@ -104,6 +143,8 @@ function PantryPage({ search }) {
 
       {ready && (
         <>
+          <Announcer message={announcement} />
+
           {pantry.actionError && (
             <p role="alert">Could not update your pantry: {pantry.actionError}</p>
           )}
@@ -135,8 +176,8 @@ function PantryPage({ search }) {
                   details={pantry.details}
                   today={today}
                   pendingIds={pantry.pendingIds}
-                  onSave={pantry.setExpiry}
-                  onSaveAmount={pantry.updateItem}
+                  onSave={saveExpiry}
+                  onSaveAmount={saveAmount}
                   onRemove={removeItem}
                   scrollAfter={SCROLL_AFTER}
                 />
@@ -148,7 +189,7 @@ function PantryPage({ search }) {
             title="Add or remove ingredients"
             ingredients={catalog.data}
             selectedIds={pantry.ids}
-            onToggle={pantry.toggle}
+            onToggle={changePantry}
             pendingIds={pantry.pendingIds}
           />
 

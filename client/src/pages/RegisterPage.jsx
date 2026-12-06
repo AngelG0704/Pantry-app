@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router';
 import { useAuth } from '../auth/useAuth.js';
 import { toFormErrors } from '../auth/formErrors.js';
 import FormField from '../components/FormField.jsx';
+import { useFocusFirstInvalid } from '../hooks/useFocusFirstInvalid.js';
 import { usePageTitle } from '../hooks/usePageTitle.js';
 
 const NO_ERRORS = { fields: {}, general: '' };
@@ -16,6 +17,8 @@ function RegisterPage() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState(NO_ERRORS);
   const [submitting, setSubmitting] = useState(false);
+  const formRef = useRef(null);
+  useFocusFirstInvalid(formRef, errors);
 
   usePageTitle('Create an account');
 
@@ -40,7 +43,7 @@ function RegisterPage() {
     <section>
       <h2>Create an account</h2>
 
-      <form onSubmit={handleSubmit} noValidate>
+      <form ref={formRef} onSubmit={handleSubmit} noValidate>
         <FormField
           id="register-email"
           label="Email"
