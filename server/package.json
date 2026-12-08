@@ -27,7 +27,7 @@
   "homepage": "https://github.com/AngelG0704/Pantry-app#readme",
   "type": "module",
   "dependencies": {
-    "@sentry/node": "^11.21.0",
+    "@sentry/node": "^11.23.0",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
